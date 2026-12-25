@@ -8,11 +8,11 @@ function fake(seen) {
       for await (const m of prompt) { seen.got = [...(seen.got || []), m.message.content]; const t = m.message.content;
         if (t === '/compact') { yield { type: 'system', subtype: 'status', status: 'compacting' }; if (seen.short) { yield { type: 'result', result: 'Not enough messages to compact.', num_turns: 0 }; continue; } yield { type: 'system', subtype: 'compact_boundary' }; yield { type: 'result', result: '', num_turns: 0 }; continue; }
         if (t === 'risky') seen.answer = await options.canUseTool('Bash', { command: 'rm x' }, { signal: new AbortController().signal, suggestions: [{ type: 'addRules', destination: 'userSettings' }] }); if (t === 'boom') throw new Error('broke'); yield { type: 'result', result: 'ok', num_turns: 1 }; }
-    })(); run.supportedCommands = async () => [{ name: 'compact', description: 'd', builtin: true }]; run.close = () => ended(); run.interrupt = async () => {}; void end; return run;
+    })(); run.supportedCommands = async () => [{ name: 'compact', description: 'd', builtin: true }]; run.close = () => ended(); run.interrupt = async () => {}; run.setPermissionMode = async (m) => { (seen.modes ||= []).push(m); if (seen.refuse) throw new Error('no'); return { mode: m }; }; void end; return run;
   };
 }
 const until = async (f) => { for (let i = 0; i < 200; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 5)); } assert.fail('never happened'); };
-const lab = (o = {}) => { const seen = { states: [] }; Object.assign(seen, o); const c = new Captain({ query: fake(seen), bin: '/x/claude', tell: (s) => seen.states.push(s), rest: o.rest ?? 5e3 }); return { seen, c }; };
+const lab = (o = {}) => { const seen = { states: [] }; Object.assign(seen, o); const c = new Captain({ query: fake(seen), bin: '/x/claude', tell: (s) => seen.states.push(s), rest: o.rest ?? 5e3, auto: () => !!seen.auto }); return { seen, c }; };
 
 test('a closed chat is picked up where it left off, in its own folder, with approvals on', async () => {
   const { seen, c } = lab(); const id = await c.send({ resume: 'S1', cwd: '/proj', content: 'hi' }); assert.equal(id, 'S1'); await until(() => c.state('S1').state === 'idle'); assert.equal(seen.options.resume, 'S1'); assert.equal(seen.options.cwd, '/proj'); assert.equal(seen.options.permissionMode, 'default'); assert.ok(!Object.keys(seen.options.env).some((k) => /^CLAUDE/.test(k)));
@@ -39,4 +39,9 @@ test('the bell’s question goes to a small separate Claude with no tools that s
 test('a message written while it works goes to the same chat, and a new turn it starts by itself counts as working', async () => {
   const states = []; let next; const query = async () => ({ prompt }) => (async function* () { const it = prompt[Symbol.asyncIterator](); await it.next(); yield { type: 'assistant' }; const second = await it.next(); next = second.value.message.content; yield { type: 'result', result: 'one', num_turns: 1 }; yield { type: 'assistant' }; await new Promise((r) => setTimeout(r, 60)); yield { type: 'result', result: 'two', num_turns: 1 }; await it.next(); })();
   const c = new Captain({ query, bin: '/x', rest: 25, tell: (s) => states.push(s.state) }); await c.send({ resume: 'S', cwd: '/', content: 'first' }); await c.send({ resume: 'S', cwd: '/', content: 'second' }); assert.equal(c.runs.size, 1); await until(() => states.filter((s) => s === 'idle').length === 2); assert.equal(next, 'second'); assert.ok(states.lastIndexOf('busy') > states.indexOf('idle'), 'it said it was working again'); await until(() => !c.has('S'));
+});
+test('auto mode is used only when chosen, running chats follow the switch, and one that can’t go back to asking is stopped', async () => {
+  const { seen, c } = lab({ auto: true }); await c.send({ resume: 'S', cwd: '/', content: 'hi' }); assert.equal(seen.options.permissionMode, 'auto'); await until(() => c.state('S').state === 'idle'); seen.auto = false; await c.retune(); assert.deepEqual(seen.modes, ['default']); await c.send({ resume: 'S', cwd: '/', content: 'again' }); assert.equal(seen.modes.length, 1);
+  seen.auto = true; await c.retune(); seen.auto = false; seen.refuse = true; await assert.rejects(c.send({ resume: 'S', cwd: '/', content: 'more' }), /asking first/); assert.ok(!seen.got.includes('more')); c.closeAll();
+  const b = lab({ refuse: true }); await b.c.send({ resume: 'T', cwd: '/', content: 'hi' }); b.seen.auto = true; await b.c.retune(); assert.ok(b.seen.states.some((s) => /still asks/.test(s.error || ''))); assert.ok(b.c.has('T')); b.c.closeAll();
 });

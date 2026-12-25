@@ -121,7 +121,7 @@ The furniture catalog has more, in several versions. It also has six themes: Coz
 
 ### Messaging the captain
 
-The chat runs your own Claude Code on the same chat, with your settings, skills and permissions. It asks before anything Claude Code would ask about, and it counts toward your Claude usage like any other message.
+The chat runs your own Claude Code on the same chat, with your settings, skills and permissions. It asks before anything Claude Code would ask about. To skip that, turn on "Work without asking me" in Settings, which uses Claude Code's own auto mode: it checks each step for safety itself and only asks when it can't decide. Messages count toward your Claude usage like any others.
 
 Only one app can write to a chat at a time. If a chat is open in VS Code or a terminal, the office copies your message so you can paste it there.
 

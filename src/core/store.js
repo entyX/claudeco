@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DEFAULTS = { names: {}, looks: {}, plans: {}, settings: { layer: 'float', sound: false, view: 'room', room: null, bounds: null, seenIntro: false, trash: true, cat: true, defaults: {} }, records: {} };
+const DEFAULTS = { names: {}, looks: {}, plans: {}, settings: { layer: 'float', sound: false, view: 'room', room: null, bounds: null, seenIntro: false, trash: true, cat: true, auto: false, defaults: {} }, records: {} };
 export class Store {
   constructor(file) {
     this.file = file; let d = {};

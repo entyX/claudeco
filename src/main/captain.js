@@ -12,8 +12,13 @@ export function explain(tool, input = {}, title) {
 }
 
 export class Captain {
-  /** @param o {{query:()=>Promise<Function>, bin:string|null, tell:(state:object)=>void, rest?:number}} */
-  constructor({ query, bin, tell, rest = REST }) { Object.assign(this, { query, bin, tell, rest }); this.runs = new Map(); }
+  /** @param o {{query:()=>Promise<Function>, bin:string|null, tell:(state:object)=>void, rest?:number, auto?:()=>boolean}} `auto` says whether Claude Code's auto mode decides instead of the person */
+  constructor({ query, bin, tell, rest = REST, auto = () => false }) { Object.assign(this, { query, bin, tell, rest, auto }); this.runs = new Map(); }
+  get mode() { return this.auto() ? 'auto' : 'default'; }
+  /** Brings a running chat to the mode the person chose. Going back to asking must work, so a chat that refuses is closed. */
+  async #tune(r) { const want = this.mode; if (r.mode === want) return; try { const now = await r.q.setPermissionMode(want); r.mode = now?.mode || want; } catch { r.mode = null; } if (r.mode === want) return; if (want === 'default') { this.close(r.id); throw new Error('That chat couldn’t go back to asking first, so it was stopped. Send your message again.'); } r.mode = want; this.#tell(r, { error: 'Auto mode isn’t available for this chat, so it still asks first.' }); }
+  /** The setting changed: chats that are already running follow it too. */
+  retune() { return Promise.allSettled([...this.runs.values()].map((r) => this.#tune(r))); }
   has(id) { return this.runs.has(id); }
   get busy() { return [...this.runs.values()].some((r) => r.state !== 'idle'); }
   state(id) { const r = this.runs.get(id); return r ? { id, state: r.state, ask: r.ask ? r.ask.shown : null, commands: r.commands } : { id, state: 'off', ask: null }; }
@@ -21,15 +26,15 @@ export class Captain {
 
   /** @returns {Promise<string>} the chat's id, new when `resume` is missing */
   async send({ resume, cwd, content }) {
-    let r = resume && this.runs.get(resume); if (!r) r = await this.#open(resume, cwd);
+    let r = resume && this.runs.get(resume); if (!r) r = await this.#open(resume, cwd); else await this.#tune(r);
     clearTimeout(r.nap); r.state = 'busy'; r.inbox.push({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null }); r.wake?.(); this.#tell(r); return r.id;
   }
   async #open(resume, cwd) {
     if (!this.bin) throw new Error('Claude Code isn’t installed on this computer, so the office can’t send messages.');
-    const query = await this.query(); const r = { id: resume || randomUUID(), inbox: [], state: 'busy', ask: null, waiting: [], commands: null, closed: false }; this.runs.set(r.id, r);
+    const query = await this.query(), mode = this.mode; const r = { mode, id: resume || randomUUID(), inbox: [], state: 'busy', ask: null, waiting: [], commands: null, closed: false }; this.runs.set(r.id, r);
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_|ELECTRON_)/.test(k)));
     const mail = (async function* () { while (!r.closed) { while (r.inbox.length) yield r.inbox.shift(); await new Promise((go) => { r.wake = go; }); } })();
-    r.q = query({ prompt: mail, options: { ...(resume ? { resume } : { sessionId: r.id }), cwd, env, pathToClaudeCodeExecutable: this.bin, permissionMode: 'default', systemPrompt: { type: 'preset', preset: 'claude_code' }, settingSources: ['user', 'project', 'local'], stderr: () => {}, canUseTool: (tool, input, o) => this.#ask(r, tool, input, o) } });
+    r.q = query({ prompt: mail, options: { ...(resume ? { resume } : { sessionId: r.id }), cwd, env, pathToClaudeCodeExecutable: this.bin, permissionMode: mode, askWhenAutoModeCannotCheck: true, systemPrompt: { type: 'preset', preset: 'claude_code' }, settingSources: ['user', 'project', 'local'], stderr: () => {}, canUseTool: (tool, input, o) => this.#ask(r, tool, input, o) } });
     r.q.supportedCommands?.().then((c) => { r.commands = c.map((x) => ({ name: x.name, about: String(x.description || '').slice(0, 160), from: x.builtin ? 'claude' : 'skill' })); this.#tell(r); }).catch(() => {});
     this.#follow(r); return r;
   }
@@ -50,7 +55,7 @@ export class Captain {
   #ask(r, tool, input, o) {
     return new Promise((done) => {
       const questions = tool === 'AskUserQuestion' && Array.isArray(input.questions) ? input.questions : null; const once = o.suggestions?.map((s) => ({ ...s, destination: 'session' })); const key = randomUUID();
-      const w = { key, input, once, done: (v) => { if (r.ask === w) { r.ask = r.waiting.shift() || null; this.#tell(r); } else r.waiting = r.waiting.filter((x) => x !== w); done(v); }, shown: questions ? { key, questions: questions.map((q) => ({ question: String(q.question), many: !!q.multiSelect, options: (q.options || []).map((x) => ({ label: String(x.label), about: String(x.description || '') })) })) } : { key, ...explain(tool, input, o.title), always: !!once?.length } };
+      const w = { key, input, once, done: (v) => { if (r.ask === w) { r.ask = r.waiting.shift() || null; this.#tell(r); } else r.waiting = r.waiting.filter((x) => x !== w); done(v); }, shown: questions ? { key, questions: questions.map((q) => ({ question: String(q.question), many: !!q.multiSelect, options: (q.options || []).map((x) => ({ label: String(x.label), about: String(x.description || '') })) })) } : { key, ...explain(tool, input, o.title), always: !!once?.length && !o.autoModeUnchecked } };
       o.signal?.addEventListener('abort', () => w.done({ behavior: 'deny', message: 'Cancelled.' })); if (r.ask) r.waiting.push(w); else { r.ask = w; this.#tell(r); }
     });
   }
