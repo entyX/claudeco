@@ -168,3 +168,7 @@ Playing music from the office needs Spotify Premium and a free app you create on
 | `npm run package` | Builds the app for the system you're on |
 
 The code is in `src`: `core` reads the logs, `main` runs the windows, and `renderer` draws the office. What differs between systems is in `src/core/system.js`. The Check workflow on the Actions page runs the tests, the demo and the build on macOS, Windows and Linux. Start it there with "Run workflow". GitHub's machines have no graphics card, no real Claude Code chats and no Spotify, so those parts are only tried by hand, and so far only on macOS.
+
+## License
+
+[MIT](LICENSE). You can use, change and share the code, as long as you keep the license notice. The packages it uses have their own licenses.

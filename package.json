@@ -7,6 +7,7 @@
   },
   "description": "A cozy floating office that shows what your Claudes are doing.",
   "repository": { "type": "git", "url": "git+https://github.com/entyX/claudeco.git" },
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "src/main/main.js",
