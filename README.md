@@ -61,7 +61,7 @@ npm run package
 
 | System | What you get in the `release` folder | Then |
 | --- | --- | --- |
-| macOS | `Claude Office-darwin-arm64/Claude Office.app` (`x64` on Intel) | Drag it to Applications |
+| macOS | `Claude Office-darwin-arm64/Claude Office.app` (`x64` on Intel) | Drag it to Applications, open it, then right-click its Dock icon and choose Options, Keep in Dock |
 | Windows | `Claude Office-win32-x64\Claude Office.exe` | Keep the whole folder together, and make a shortcut to the .exe |
 | Linux | `Claude Office-linux-x64/claude-office` | Keep the whole folder together. On newer Ubuntu, run the two sandbox commands above on the `chrome-sandbox` file in this folder too |
 
@@ -87,8 +87,9 @@ Click any Claude to see what it's working on. Click its computer to watch it wor
 | --- | --- | --- | --- |
 | Hide or show the office | Control Option H | Windows Alt H | Super Alt H |
 | Float above windows, or not | Control Option O | Windows Alt O | Super Alt O |
+| Bring it to the front | Click it in the Dock | | |
 | Menu | Menu bar, top right | Tray, by the clock | Tray, if your desktop has one |
-| Quit | From the menu | From the menu or Settings | From the menu or Settings |
+| Quit | From the menu, or right-click it in the Dock | From the menu or Settings | From the menu or Settings |
 
 - **Buttons in the floor.** Left: other offices, team and furniture. Corner: message the captain. Right: resize, turn the room and settings.
 - **Move the office** by dragging its floor. Clicks beside the office go to whatever is behind it.

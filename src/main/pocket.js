@@ -49,7 +49,7 @@ export function makePocket({ BrowserWindow, screen, ipcMain, main, here, root, o
 
   office1('star:chat', (yes) => { if (!yes || !out || !alive()) return hush(); if (!talk) { talk = office(); told = ''; } seat(); main().showInactive(); solidify(); main().focus(); star.moveTop(); });
   // The chat's top edge can be dragged too, and takes the star along.
-  ipcMain.on('star:pull', (e, on) => { if (e.sender === main()?.webContents && talk) drag(on); });
+  ipcMain.on('star:pull', (e, on) => { if (talk && !main().isDestroyed() && e.sender === main().webContents) drag(on); });
   star1('star:talk', () => main().webContents.send('command', 'talk'));
   star1('star:open', () => { stop(); main().webContents.send('command', 'star'); });
   star1('star:solid', (yes) => { firm = yes; if (!cutsShape()) star.setIgnoreMouseEvents(!yes, { forward: !asksPointer() }); });

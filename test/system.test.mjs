@@ -38,3 +38,9 @@ test('the drawn squares become a few rectangles that cover exactly the same squa
   const cols = 9, rows = 7, on = new Uint8Array(cols * rows); mark(on, cols, rows, { left: 8, right: 40, top: 8, bottom: 32 }); mark(on, cols, rows, { left: 50, right: 900, top: 40, bottom: 41 }); const rects = rectsOf(on, cols, rows), back = new Uint8Array(cols * rows); assert.equal(rects.length, 2);
   for (const r of rects) for (let y = r.y / 8; y < (r.y + r.height) / 8; y++) for (let x = r.x / 8; x < (r.x + r.width) / 8; x++) { assert.equal(back[y * cols + x], 0); back[y * cols + x] = 1; } assert.deepEqual(back, on);
 });
+
+test('pixels from the graphics card, bottom row first, land in the right squares', async () => {
+  const { squaresOf } = await import('../src/renderer/ui/outline.js'); const w = 32, h = 16, px = new Uint8Array(w * h * 4); const dot = (x, y) => { px[(y * w + x) * 4 + 3] = 255; };
+  dot(2, 14); dot(30, 0); assert.deepEqual([...squaresOf(px, w, h, 8, 4, 2)], [1, 0, 0, 0, 0, 0, 0, 1]);
+  assert.deepEqual([...squaresOf(px, w, h, 16, 2, 1)], [1, 1]); assert.ok(!squaresOf(new Uint8Array(w * h * 4), w, h, 8, 4, 2).includes(1));
+});

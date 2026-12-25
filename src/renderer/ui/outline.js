@@ -20,30 +20,49 @@ export function mark(on, cols, rows, r, pad = 0, size = CELL) {
   const x0 = Math.max(0, Math.floor((r.left - pad) / size)), x1 = Math.min(cols, Math.ceil((r.right + pad) / size)), y0 = Math.max(0, Math.floor((r.top - pad) / size)), y1 = Math.min(rows, Math.ceil((r.bottom + pad) / size));
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) on[y * cols + x] = 1;
 }
+/** Which squares show anything, from raw pixels as the graphics card gives them: bottom row first. `k` is how many pixels a square is wide. */
+export function squaresOf(px, w, h, k, cols, rows) {
+  const on = new Uint8Array(cols * rows);
+  for (let y = 0; y < h; y += 2) { const r = Math.floor((h - 1 - y) / k); if (r >= rows) continue; for (let x = 0; x < w; x += 2) if (px[(y * w + x) * 4 + 3]) { const c = Math.floor(x / k); if (c < cols) on[r * cols + c] = 1; } }
+  return on;
+}
 
 /** @param o {{canvas:HTMLCanvasElement, layers:HTMLElement[], whole:()=>boolean, scene:()=>boolean, send:(rects:object[])=>void}} `whole` keeps the full window, `scene` says whether the office itself shows */
 export function makeOutline(o) {
-  const small = document.createElement('canvas'), g = small.getContext('2d', { willReadFrequently: true }); let seen = null, last = '', at = -1e9, soon = 0;
+  const small = document.createElement('canvas'), g = small.getContext('2d', { willReadFrequently: true }); let seen = null, last = '', at = -1e9, soon = 0, direct = false, bytes = null;
   const send = (rects) => { const sig = JSON.stringify(rects); if (sig !== last) { last = sig; o.send(rects); } };
   /** Panels, and anything that hangs out of them. */
   function panels(on, cols, rows, el, top) {
     const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return; const r = el.getBoundingClientRect();
     if (!el.matches('.pads') && r.width && r.height) mark(on, cols, rows, r, top ? 20 : 2); if (s.overflow === 'visible') for (const c of el.children) if (c instanceof HTMLElement) panels(on, cols, rows, c, el.matches('.pads'));
   }
+  /** The scene shrunk to the grid. After the graphics driver restarts, copying the canvas gives an empty picture from then on, although the office is on the screen. Then it's read from the graphics card itself: slower, but right. */
+  function look(cols, rows) {
+    if (!direct) {
+      small.width = cols; small.height = rows; g.drawImage(o.canvas, 0, 0, o.canvas.clientWidth / CELL, o.canvas.clientHeight / CELL); const px = g.getImageData(0, 0, cols, rows).data, on = new Uint8Array(cols * rows); let any = false;
+      for (let i = 0; i < on.length; i++) if (px[i * 4 + 3]) { on[i] = 1; any = true; } if (any || !o.scene()) return on;
+    }
+    const gl = o.canvas.getContext('webgl2'); if (!gl || gl.isContextLost()) return null; const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight; if (bytes?.length !== w * h * 4) bytes = new Uint8Array(w * h * 4);
+    const was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, bytes); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was);
+    const on = squaresOf(bytes, w, h, w / o.canvas.clientWidth * CELL, cols, rows); direct = on.includes(1); return direct ? on : null;
+  }
   function update(fresh) {
     soon = 0; if (o.whole()) return send([]); const cols = Math.ceil(innerWidth / CELL), rows = Math.ceil(innerHeight / CELL), n = cols * rows;
     if (fresh) {
       // Read straight after drawing: the picture is gone once the browser has shown it.
-      small.width = cols; small.height = rows; g.drawImage(o.canvas, 0, 0, o.canvas.clientWidth / CELL, o.canvas.clientHeight / CELL); const px = g.getImageData(0, 0, cols, rows).data; seen = new Uint8Array(n);
-      // Two squares of room all round, for people walking about between two looks.
-      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (px[(y * cols + x) * 4 + 3]) mark(seen, cols, rows, { left: x, right: x + 1, top: y, bottom: y + 1 }, 2, 1);
+      // When it can't be read, the last outline stays.
+      const now = look(cols, rows); if (now) {
+        // Two squares of room all round, for people walking about between two looks.
+        seen = new Uint8Array(n); for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (now[y * cols + x]) mark(seen, cols, rows, { left: x, right: x + 1, top: y, bottom: y + 1 }, 2, 1);
+      }
     }
-    const on = o.scene() && seen?.length === n ? seen.slice() : new Uint8Array(n); for (const l of o.layers) for (const c of l.children) panels(on, cols, rows, c, true);
+    // With nothing to go by, the whole window stays rather than cutting the office off.
+    if (o.scene() && seen?.length !== n) return send([]); const on = o.scene() ? seen.slice() : new Uint8Array(n); for (const l of o.layers) for (const c of l.children) panels(on, cols, rows, c, true);
     const rects = rectsOf(on, cols, rows); send(rects.length ? rects : [{ x: 0, y: 0, width: 1, height: 1 }]);
   }
   // A new panel shows at once instead of at the next look. A new window size starts from the whole window.
   const ask = () => { soon ||= requestAnimationFrame(() => update(false)); };
   for (const l of o.layers) new MutationObserver(ask).observe(l, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'open'] });
   addEventListener('resize', () => { seen = null; at = -1e9; send([]); setTimeout(ask, 120); });
-  return { drawn() { const now = performance.now(); if (now - at < 180) return; at = now; update(true); }, ask };
+  return { drawn() { const now = performance.now(); if (now - at < (direct ? 400 : 180)) return; at = now; update(true); }, ask };
 }

@@ -19,6 +19,8 @@ export default async function ({ app, win }) {
   const picture = async (name) => fs.writeFileSync(path.join(out, `${tag}-${name}.png`), (await win.webContents.capturePage()).toPNG());
   let shape = null; if (on === 'linux') { const set = win.setShape.bind(win); win.setShape = (r) => { shape = r; set(r); }; }
   win.webContents.on('console-message', (e) => { if (e.level === 'error') console.log('page:', e.message); });
+  // Without this, an error here opens a message box and waits for someone to click it.
+  const broke = []; process.on('uncaughtException', (e) => { broke.push(e.message); console.log('app:', e.stack); });
   try {
     check('the page starts', await until('!!window.__office', 90e3)); await js("document.querySelector('.hello button')?.click()"); await wait(on === 'darwin' ? 5000 : 9000); // machines without a graphics card need longer to set everything up
     const seen = await win.webContents.capturePage(), b = seen.toBitmap(); let some = 0; for (let i = 3; i < b.length; i += 400) if (b[i] > 200) some++; check('the office is drawn', some / (b.length / 400) > 0.15, `${Math.round(some / (b.length / 400) * 100)}% of the window`); check('the corners stay clear', b[3] === 0); await picture('office');
@@ -36,6 +38,9 @@ export default async function ({ app, win }) {
     await js('__office.settings()'); await wait(1200); check('settings open', await js("!!document.querySelector('.board')")); await picture('settings'); await js("document.querySelector('.board .x').click()"); await wait(400);
     await js('__office.star.pack()'); check('the office packs away into the star', await until('__office.star.asleep', 45e3)); await wait(800); const star = BrowserWindow.getAllWindows().find((x) => x !== win); check('the star has its own window', star?.isVisible() && !win.isVisible()); if (star) fs.writeFileSync(path.join(out, `${tag}-star.png`), (await star.webContents.capturePage()).toPNG()); await desktop('packed');
     win.webContents.send('command', 'star'); check('and comes back out', await until('!__office.star.asleep && !__office.star.busy', 45e3) && win.isVisible()); await wait(800); await picture('back');
+    if (on === 'darwin') { win.hide(); await wait(300); app.emit('activate'); await wait(500); check('a click in the Dock brings it back', win.isVisible()); }
+    // The made-up office does something at least every 5.2 seconds.
+    win.destroy(); await wait(6000); check('nothing breaks once the window is gone', !broke.length, broke[0]);
   } catch (e) { check('nothing went wrong on the way', false, String(e?.stack || e)); }
   fs.writeFileSync(path.join(out, `${tag}.json`), JSON.stringify(results, null, 1)); app.exit(results.every((r) => r.ok) ? 0 : 1);
 }

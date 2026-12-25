@@ -26,29 +26,38 @@ if (process.platform === 'linux') app.commandLine.appendSwitch('enable-transpare
 const HOME = DEMO ? fs.mkdtempSync(path.join(os.tmpdir(), 'office-demo-')) : os.homedir(); if (DEMO) app.setPath('userData', path.join(HOME, 'data'));
 if (!DEMO && !app.requestSingleInstanceLock()) app.quit();
 let pocket = null; let win, tray, store, source, dragTimer, quitting = false, needs = 0, usage = null, captain, spotify, dock = null; const waiting = new Map(); let seq = 0;
+/** Tells the office's page something. Timers and the watcher can still speak up while the app is closing and the window is already gone; an error there would hold the app open behind a message box. */
+const say = (channel, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(channel, ...a); };
+/** Whether a message came from the office's page. Its last ones can arrive after the window is gone. */
+const fromPage = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents;
 
 function startWatching() {
-  if (DEMO) { hire(HOME, { name: 'Critic', role: 'critic', skills: [] }); hire(HOME, { name: '3D artist', role: 'artist', skills: [] }); hire(HOME, { name: 'Tester', role: 'tester', skills: [] }); const d = new Demo((events) => win?.webContents.send('events', events)); return { snapshot: async () => d.snapshot(), history: () => d.history(), pace() {}, begin: () => d.start(), host: async (id) => (!app.isPackaged && process.env.OFFICE_HOST) || d.world.agents[id]?.host || null, demo: d }; }
+  if (DEMO) { hire(HOME, { name: 'Critic', role: 'critic', skills: [] }); hire(HOME, { name: '3D artist', role: 'artist', skills: [] }); hire(HOME, { name: 'Tester', role: 'tester', skills: [] }); const d = new Demo((events) => say('events', events)); return { snapshot: async () => d.snapshot(), history: () => d.history(), pace() {}, begin: () => d.start(), host: async (id) => (!app.isPackaged && process.env.OFFICE_HOST) || d.world.agents[id]?.host || null, demo: d }; }
   let first; const ready = new Promise((r) => { first = r; }); let worker;
   const quiet = path.join(app.getPath('userData'), 'usage-check'); fs.mkdirSync(quiet, { recursive: true });
   const boot = () => {
     worker = new Worker(new URL('./watch-worker.js', import.meta.url), { workerData: { root: path.join(HOME, '.claude'), home: HOME, scratch: quiet } });
-    worker.on('message', (m) => { if (m.snapshot) first(); if (m.events) win?.webContents.send('events', m.events); if (m.usage) { usage = m.usage; win?.webContents.send('usage', usage); } if (m.problem) console.error('watcher:', m.problem); if (m.reply) { waiting.get(m.reply)?.(m.value); waiting.delete(m.reply); } });
+    worker.on('message', (m) => { if (m.snapshot) first(); if (m.events) say('events', m.events); if (m.usage) { usage = m.usage; say('usage', usage); } if (m.problem) console.error('watcher:', m.problem); if (m.reply) { waiting.get(m.reply)?.(m.value); waiting.delete(m.reply); } });
     worker.on('error', (e) => { console.error('watcher stopped:', e); for (const f of waiting.values()) f(null); waiting.clear(); if (!quitting) setTimeout(boot, 2000); });
   }; boot();
   const ask = (m) => new Promise((r) => { const id = ++seq; waiting.set(id, r); worker.postMessage({ ...m, id }); });
   return { snapshot: async () => { await ready; return (await ask({ kind: 'snapshot' })) || { rooms: {}, agents: {} }; }, history: async (since) => (await ask({ kind: 'history', since })) || [], host: (id) => ask({ kind: 'host', of: id }), pace: (slow) => worker.postMessage({ kind: 'pace', slow }), begin() {} };
 }
 const team = () => listAgents(HOME).map(({ file, ...a }) => a);
-const sendTeam = () => win?.webContents.send('staff', team());
+const sendTeam = () => say('staff', team());
 
 function setLayer(mode) {
   if (!['float', 'desktop'].includes(mode)) return; store.set('settings', 'layer', mode);
   // One level under ordinary windows keeps it clickable, unlike the true wallpaper level.
   stackWindow(win, mode);
-  win.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true }); win.webContents.send('layer', mode); pocket?.layer(mode); drawMenu();
+  win.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true }); say('layer', mode); pocket?.layer(mode); drawMenu();
 }
 function toggle(show) { if (pocket?.out) return pocket.toggle(show); show ??= !win.isVisible(); if (show) win.showInactive(); else win.hide(); drawMenu(); }
+/** Clicked in the Dock: the office comes out in front, even when it normally sits behind windows. It goes back to its own layer once something else is clicked. */
+function comeForward() {
+  if (!win) return; const up = () => { win.focus(); if (store.data.settings.layer === 'float') return; win.setAlwaysOnTop(true, 'floating'); win.once('blur', () => stackWindow(win, store.data.settings.layer)); };
+  if (pocket?.out) { win.once('show', up); toggle(true); say('command', 'star'); } else { toggle(true); up(); }
+}
 function goodBounds(b) {
   const area = screen.getPrimaryDisplay().workArea; const w = Math.min(1080, area.width), h = Math.min(840, area.height); const fallback = { width: w, height: h, x: area.x + area.width - w, y: area.y + area.height - h };
   if (!b || ![b.x, b.y, b.width, b.height].every(Number.isFinite)) return fallback; const size = { width: Math.max(420, b.width), height: Math.max(360, b.height) };
@@ -76,7 +85,7 @@ function createWindow() {
 /** A plain black mark that macOS recolours for its menu bar, and a coloured picture everywhere else. */
 function trayIcon() { const i = nativeImage.createFromPath(path.join(root, 'assets', MAC ? 'trayTemplate.png' : 'tray.png')); if (!MAC) return i.resize({ width: 32, height: 32, quality: 'best' }); i.setTemplateImage(true); return i; }
 function drawMenu() {
-  if (!tray || !win) return; const s = store.data.settings; const cmd = (c) => () => { toggle(true); win.webContents.send('command', c); };
+  if (!tray || !win || win.isDestroyed()) return; const s = store.data.settings; const cmd = (c) => () => { toggle(true); say('command', c); };
   if (MAC) tray.setTitle(needs ? ` ${needs}` : ''); tray.setToolTip(needs ? `${needs} waiting for you` : 'Claude Office');
   tray.setContextMenu(Menu.buildFromTemplate([
     ...(needs ? [{ label: needs === 1 ? 'A Claude needs you' : `${needs} Claudes need you`, click: cmd('needs') }, { type: 'separator' }] : []),
@@ -84,14 +93,14 @@ function drawMenu() {
     { label: pocket?.out ? 'Bring the office back' : 'Pack the office away', click: cmd('star') },
     { label: 'Float above windows', type: 'radio', checked: s.layer === 'float', click: () => setLayer('float') }, { label: MAC ? 'Sit behind windows' : 'Let windows cover it', type: 'radio', checked: s.layer === 'desktop', click: () => setLayer('desktop') }, { type: 'separator' },
     { label: 'Reset view', click: cmd('reset') }, { label: 'Put furniture back', click: cmd('tidy') }, { label: 'Usage', click: cmd('usage') }, { label: 'Message the captain', click: cmd('chat') }, { label: 'Settings…', click: cmd('settings') }, { label: 'Hire someone…', click: cmd('hire') }, { label: 'Replay today', click: cmd('replay') }, { label: 'Size', submenu: [['Small', 560, 460], ['Medium', 820, 660], ['Large', 1080, 840], ['Extra large', 1440, 1040]].map(([label, w, h]) => ({ label, click: () => resizeTo(w, h) })) }, { label: 'Sounds', type: 'checkbox', checked: s.sound, click: cmd('sound') },
-    ...(process.platform === 'linux' ? [] : [{ label: 'Open at login', type: 'checkbox', enabled: app.isPackaged, checked: app.isPackaged && app.getLoginItemSettings().openAtLogin, click: (i) => { app.setLoginItemSettings({ openAtLogin: i.checked }); win.webContents.send('login', i.checked); } }]), { type: 'separator' }, { label: 'Quit Claude Office', ...(MAC ? { accelerator: 'Command+Q' } : {}), click: () => app.quit() },
+    ...(process.platform === 'linux' ? [] : [{ label: 'Open at login', type: 'checkbox', enabled: app.isPackaged, checked: app.isPackaged && app.getLoginItemSettings().openAtLogin, click: (i) => { app.setLoginItemSettings({ openAtLogin: i.checked }); say('login', i.checked); } }]), { type: 'separator' }, { label: 'Quit Claude Office', ...(MAC ? { accelerator: 'Command+Q' } : {}), click: () => app.quit() },
   ]));
 }
 function officeAt(p) { p = fs.realpathSync(p); if (!fs.statSync(p).isDirectory()) p = path.dirname(p); return { id: p.replace(/[^a-zA-Z0-9]/g, '-'), name: path.basename(p) || p, path: p }; }
 /** Earlier versions locked the Spotify connection with the Keychain, which asks for a password after every update. It is only opened again if the person asks. */
 const oldMusic = () => path.join(app.getPath('userData'), 'spotify'), hasOldMusic = () => !spotify.connected && fs.existsSync(oldMusic());
 function wire() {
-  const handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (e.sender !== win?.webContents) throw new Error('Not allowed'); return fn(...a); }); const tell = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.code === 'EEXIST' ? 'That name is already taken.' : e.message }; } };
+  const handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (!fromPage(e)) throw new Error('Not allowed'); return fn(...a); }); const tell = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.code === 'EEXIST' ? 'That name is already taken.' : e.message }; } };
   handle('init', async () => { const skills = listSkills(HOME); const snapshot = await source.snapshot(); source.begin(); return { snapshot, staff: team(), skills, roles: ROLES.map(({ want, ...r }) => ({ ...r, suggested: suggestSkills(r.id, skills) })), store: store.data, demo: DEMO, login: app.isPackaged && process.platform !== 'linux' ? app.getLoginItemSettings().openAtLogin : null, cut: CUT, mac: MAC, limit: readLimit(HOME), music: spotify.connected, musicOld: hasOldMusic(), redirect: REDIRECT, usage: DEMO ? demoUsage() : usage }; });
   handle('set', (section, key, value) => { if (['names', 'looks', 'plans', 'settings'].includes(section) && typeof key === 'string' && key.length < 200 && JSON.stringify(value ?? null).length < (section === 'plans' || key === 'offices' ? 9000 : 1500)) { store.set(section, key, value); if (section === 'settings' && key === 'auto') captain.retune(); drawMenu(); } });
   handle('hire', (spec) => tell(() => { const r = hire(HOME, spec || {}); sendTeam(); return r.id; })); handle('update', (id, spec) => tell(async () => { const r = await update(HOME, id, spec || {}, (f) => shell.trashItem(f)); sendTeam(); return r.id; })); handle('letGo', (id) => tell(async () => { await shell.trashItem(ownFile(HOME, id)); sendTeam(); }));
@@ -102,7 +111,7 @@ function wire() {
   const folder = (p) => { if (DEMO) return HOME; if (typeof p !== 'string' || !fs.statSync(p, { throwIfNoEntry: false })?.isDirectory()) throw new Error('This office’s folder isn’t on this computer any more.'); return p; };
   const deliver = async ({ id, cwd, text = '', files = [], compact }) => {
     if (id !== null && !/^[\w-]{1,64}$/.test(id)) throw new Error('That chat can’t be found.'); const host = id && !captain.has(id) ? await source.host(id) : null; if (host) return { via: host };
-    if (DEMO) return { via: 'office', id: source.demo.say(id, compact ? '/compact' : text, (st) => win.webContents.send('chat', st)) }; const at = { resume: id || undefined, cwd: folder(cwd) };
+    if (DEMO) return { via: 'office', id: source.demo.say(id, compact ? '/compact' : text, (st) => say('chat', st)) }; const at = { resume: id || undefined, cwd: folder(cwd) };
     return { via: 'office', id: compact ? await captain.compact(at) : await captain.send({ ...at, content: message(String(text).slice(0, 1e5), files) }) };
   };
   handle('say', (m) => tell(() => deliver(m || {}))); handle('pack', (m) => tell(() => deliver({ ...m, compact: true })));
@@ -123,16 +132,17 @@ function wire() {
   const MUSIC = { bring: () => { spotify.adopt(safeStorage.decryptString(fs.readFileSync(oldMusic()))); fs.rmSync(oldMusic(), { force: true }); }, connect: async (id) => { await spotify.connect(id); fs.rmSync(oldMusic(), { force: true }); toggle(true); win.focus(); }, cancel: () => spotify.cancel(), disconnect: () => spotify.disconnect(), playlists: () => spotify.playlists(), play: (x) => spotify.play(x || {}), press: (k) => spotify.press(k), now: () => (spotify.connected ? spotify.now() : null), cover: (u) => spotify.cover(u), dashboard: () => shell.openExternal('https://developer.spotify.com/dashboard'),
     add: async (link) => { const r = await spotify.lookUp(link); if (Object.keys(store.data.records).length > 40) throw new Error('That’s plenty of records. Remove one first.'); store.set('records', r.uri, r); return r; }, drop: (uri) => store.set('records', String(uri), null) };
   handle('music', async (op, arg) => { if (!Object.hasOwn(MUSIC, op)) return { ok: false, error: 'Unknown' }; try { return { ok: true, value: await MUSIC[op](arg) }; } catch (e) { return { ok: false, error: e.message, code: e.code }; } });
-  ipcMain.on('solid', (e, yes) => { if (e.sender === win?.webContents) { wantSolid = !!yes; solidify(); } });
-  ipcMain.on('shape', (e, rects) => { if (!CUT || e.sender !== win?.webContents || !Array.isArray(rects) || rects.length > 5000) return; win.setShape(rects.filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(r[k]) && r[k] >= 0))); }); handle('quit', () => { setImmediate(() => app.quit()); });
-  ipcMain.on('attention', (e, n) => { if (e.sender === win?.webContents && Number.isInteger(n) && n !== needs) { needs = n; pocket?.needs(n); drawMenu(); } });
-  ipcMain.on('drag', (_e, mode) => { clearInterval(dragTimer); const side = /^size-([ns]?[ew]?)$/.exec(mode)?.[1]; if (mode !== 'move' && !side) return; const c0 = screen.getCursorScreenPoint(), b0 = win.getBounds(); const began = Date.now(); dragTimer = setInterval(() => { if (Date.now() - began > 60e3 || win.isDestroyed()) return clearInterval(dragTimer); const c = screen.getCursorScreenPoint(), dx = c.x - c0.x, dy = c.y - c0.y; if (mode === 'move') win.setBounds({ ...b0, x: b0.x + dx, y: b0.y + dy }); else { const width = Math.max(420, b0.width + (side.includes('e') ? dx : side.includes('w') ? -dx : 0)), height = Math.max(360, b0.height + (side.includes('s') ? dy : side.includes('n') ? -dy : 0)); win.setBounds({ width, height, x: side.includes('w') ? b0.x + b0.width - width : b0.x, y: side.includes('n') ? b0.y + b0.height - height : b0.y }); } }, 12); });
+  ipcMain.on('solid', (e, yes) => { if (fromPage(e)) { wantSolid = !!yes; solidify(); } });
+  ipcMain.on('shape', (e, rects) => { if (!CUT || !fromPage(e) || !Array.isArray(rects) || rects.length > 5000) return; win.setShape(rects.filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(r[k]) && r[k] >= 0))); }); handle('quit', () => { setImmediate(() => app.quit()); });
+  ipcMain.on('attention', (e, n) => { if (fromPage(e) && Number.isInteger(n) && n !== needs) { needs = n; pocket?.needs(n); drawMenu(); } });
+  ipcMain.on('drag', (_e, mode) => { clearInterval(dragTimer); if (win.isDestroyed()) return; const side = /^size-([ns]?[ew]?)$/.exec(mode)?.[1]; if (mode !== 'move' && !side) return; const c0 = screen.getCursorScreenPoint(), b0 = win.getBounds(); const began = Date.now(); dragTimer = setInterval(() => { if (Date.now() - began > 60e3 || win.isDestroyed()) return clearInterval(dragTimer); const c = screen.getCursorScreenPoint(), dx = c.x - c0.x, dy = c.y - c0.y; if (mode === 'move') win.setBounds({ ...b0, x: b0.x + dx, y: b0.y + dy }); else { const width = Math.max(420, b0.width + (side.includes('e') ? dx : side.includes('w') ? -dx : 0)), height = Math.max(360, b0.height + (side.includes('s') ? dy : side.includes('n') ? -dy : 0)); win.setBounds({ width, height, x: side.includes('w') ? b0.x + b0.width - width : b0.x, y: side.includes('n') ? b0.y + b0.height - height : b0.y }); } }, 12); });
 }
-app.on('second-instance', () => { if (!win) return; toggle(true); if (pocket?.out) win.webContents.send('command', 'star'); }); app.on('before-quit', (e) => { if (!quitting && captain?.busy && dialog.showMessageBoxSync({ type: 'question', message: 'The captain is still working', detail: 'You sent this message from the office, so quitting stops the work part way.', buttons: ['Keep working', 'Quit anyway'], defaultId: 0, cancelId: 0 }) === 0) return e.preventDefault(); quitting = true; captain?.closeAll(); spotify?.cancel(); }); app.on('window-all-closed', () => {});
+app.on('second-instance', () => { if (!win) return; toggle(true); if (pocket?.out) say('command', 'star'); }); app.on('before-quit', (e) => { if (!quitting && captain?.busy && dialog.showMessageBoxSync({ type: 'question', message: 'The captain is still working', detail: 'You sent this message from the office, so quitting stops the work part way.', buttons: ['Keep working', 'Quit anyway'], defaultId: 0, cancelId: 0 }) === 0) return e.preventDefault(); quitting = true; captain?.closeAll(); spotify?.cancel(); }); app.on('window-all-closed', () => {}); app.on('activate', comeForward);
 app.whenReady().then(() => {
-  if (MAC) app.dock?.hide(); else Menu.setApplicationMenu(null);
+  // The built app has its place in the Dock like any other. Started from a terminal it would only show Electron's own icon there.
+  if (MAC && !app.isPackaged) app.dock?.hide(); Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false)); session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|blob|devtools):/.test(d.url) }));
-  store = new Store(path.join(app.getPath('userData'), 'office.json')); source = startWatching(); captain = new Captain({ query: async () => (await import('../../dist/claude-sdk.mjs')).query, bin: findClaude(os.homedir()), auto: () => store.data.settings.auto === true, tell: (st) => { if (!win?.isDestroyed()) win?.webContents.send('chat', st); } });
+  store = new Store(path.join(app.getPath('userData'), 'office.json')); source = startWatching(); captain = new Captain({ query: async () => (await import('../../dist/claude-sdk.mjs')).query, bin: findClaude(os.homedir()), auto: () => store.data.settings.auto === true, tell: (st) => say('chat', st) });
   const box = lockbox(path.join(app.getPath('userData'), 'music.key')); spotify = new Spotify({ file: path.join(app.getPath('userData'), 'music.lock'), seal: box.seal, unseal: box.unseal, open: (u) => shell.openExternal(u) }); wire(); createWindow(); pocket = makePocket({ BrowserWindow, screen, ipcMain, main: () => win, here, root, office, place, keep: (b) => store.set('settings', 'bounds', b), layer: () => store.data.settings.layer, quitting: () => quitting, changed: drawMenu, solidify }); win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) pocket.reset(); }); tray = new Tray(trayIcon()); if (process.platform === 'win32') tray.on('click', () => tray.popUpContextMenu()); drawMenu();
   const keys = (k, f) => { if (!globalShortcut.register(k, f)) console.warn(`${k} is used by another app`); }; keys(KEYS.layer, () => { toggle(true); setLayer(store.data.settings.layer === 'float' ? 'desktop' : 'float'); }); keys(KEYS.hide, () => toggle());
   const dir = path.join(HOME, '.claude', 'agents'); try { let t; fs.watch(dir, () => { clearTimeout(t); t = setTimeout(sendTeam, 300); }); } catch { /* no helpers folder yet */ }
