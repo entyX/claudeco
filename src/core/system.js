@@ -9,8 +9,8 @@ export const windowStyle = (on = HERE) => (on === 'darwin' ? { type: 'panel' } :
 /** macOS can keep a window one step below the ordinary ones. Elsewhere it becomes an ordinary window that others can cover. */
 export function stackWindow(win, mode, on = HERE) { if (mode === 'float') win.setAlwaysOnTop(true, 'floating'); else if (on === 'darwin') win.setAlwaysOnTop(true, 'normal', -1); else win.setAlwaysOnTop(false); }
 const wayland = (env) => env.XDG_SESSION_TYPE === 'wayland' || !!env.WAYLAND_DISPLAY;
-/** Linux never tells a window about a pointer it lets through. On X11 the app can ask where the pointer is instead. */
-export const asksPointer = (on = HERE, env = process.env) => on === 'linux' && !wayland(env);
+/** macOS tells a window about a pointer it lets through. Linux never does, and Windows stops doing so while some other apps are in front, so there the app asks where the pointer is instead. */
+export const asksPointer = (on = HERE, env = process.env) => on === 'win32' || (on === 'linux' && !wayland(env));
 /** Wayland keeps even that to itself, so there the window is cut to the shape of what is drawn (see `outline.js`). */
 export const cutsShape = (on = HERE, env = process.env) => on === 'linux' && wayland(env);
 /** Tells a page where the pointer is while its window lets clicks through, and once when it has left. */
