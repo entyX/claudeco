@@ -112,6 +112,11 @@ export class Stage {
   head(key, up = 1.5) { const g = this.rigs.get(key); if (!g || !g.root.visible) return null; v.copy(g.root.position); v.y += up + g.lift; return this.#screen(v); }
   roomTop(id) { const r = this.rooms.get(id); if (!r?.group.visible) return null; v.set(Math.sin(this.az) > 0 ? 0 : W, WALL + 0.9, Math.cos(this.az) > 0 ? 0 : D).add(r.group.position); return this.#screen(v); }
   #screen(p) { p.project(this.cam); return { x: (p.x + 1) / 2 * this.w, y: (1 - p.y) / 2 * this.h }; }
+  /** The corners of each room on screen: its floor, and as high as a sign on top of the walls that are up. */
+  shells() {
+    const out = []; for (const r of this.rooms.values()) { if (!r.group.visible) continue; const pts = [], at = (x, y, z) => { const p = this.#screen(v.set(x, y, z).add(r.group.position)); pts.push([p.x, p.y]); };
+      for (const x of [0, W]) for (const z of [0, D]) { at(x, 0, z); at(x, -0.5, z); if (SIDES.some((id) => { const w = WALLS[id]; return r.walls[id].g.visible && Math.abs((x - w.x) * w.n[0] + (z - w.z) * w.n[1]) < 0.4; })) at(x, WALL + 0.9, z); } out.push(pts); } return out;
+  }
   computerPoint(room, id) { const r = this.rooms.get(room), m = r?.pickables().find((c) => c.userData.computer === id); return m ? this.#screen(m.getWorldPosition(v)) : null; }
   /** The room with the floorboard buttons. In a joined building that is one at the front, where nothing stands in the way. */
   get padRoom() {

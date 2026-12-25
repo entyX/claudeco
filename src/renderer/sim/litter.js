@@ -1,7 +1,7 @@
 // The trash on the floor: the fuller the chat, the more of it. Pieces keep their place as the pile grows.
 import { W, D, KEEP } from './layout.js';
 /** How solid the trash on the floor looks, from a saved setting. It never goes below a faint 10%: hiding it is what the switch is for. */
-export const solidity = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0.1, v)) : 1);
+export const solidity = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0.1, v)) : 0.2);
 export const MOST = 48;
 const rng = (n) => () => ((n = (Math.imul(n ^ (n >>> 15), 2246822519) + 0x6d2b79f5) >>> 0) / 4294967296);
 

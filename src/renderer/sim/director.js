@@ -7,13 +7,22 @@ import { gist } from '../../core/words.js';
 const WALK = 2.1, RUN = 3.5, DASH = 5.4;
 const WORK_POSE = { think: 'think', talk: 'type', read: 'type', web: 'type', wait: 'watch', plan: 'type' };
 const TRIP = { git: { cool: 3, stay: 2.6, pose: 'file' }, mail: { cool: 14, stay: 4, pose: 'mail' } };
+/** What can be in a present, and what they say when they see it. */
+export const TOYS = { car: 'A toy car! Vroom!', teddy: 'A teddy bear! So soft.', robot: 'A little robot! Beep boop.', plane: 'A plane! Off we go!', duck: 'A rubber duck! Now I can debug.', train: 'A train! Choo choo!', rocket: 'A rocket! Three, two, one…' };
+const GIFTS = 6, REFILL = 90;
 const near = (b, x, z, r = 0.12) => Math.hypot(b.x - x, b.z - z) < r;
 const file = (p) => String(p || '').split('/').pop();
 const turn = (a, b, k) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
 
 export class Director {
-  /** @param saved room id to furniture the person has moved there */
-  constructor({ random = Math.random, patience = 14, saved = () => null } = {}) { this.saved = saved; this.plans = new Map(); this.trash = new Map(); this.cleaning = new Map(); this.table = new Map(); this.errand = new Map(); this.random = random; this.patience = patience; this.bodies = new Map(); this.seats = new Map(); this.staff = []; this.t = 0; this.byAgent = new Map(); this.sounds = []; }
+  /**
+   * @param saved room id to furniture the person has moved there
+   * @param linger how long people stay once they are finished, in milliseconds, by `clock`
+   * @param guests who the person asked in without a task: body key to {room, staff, pal}
+   * @param cast picks which of the regular helpers a new one is. Told the new agent and the bodies here, answers with an id or null
+   * @param playful whether people with nothing to do get up now and then to play
+   */
+  constructor({ random = Math.random, patience = 14, saved = () => null, linger = () => 0, clock, guests = () => ({}), cast = () => null, playful = false } = {}) { Object.assign(this, { linger, guests, cast, playful, clock: clock || (() => this.t * 1000) }); this.gifts = new Map(); this.saved = saved; this.plans = new Map(); this.trash = new Map(); this.cleaning = new Map(); this.table = new Map(); this.errand = new Map(); this.random = random; this.patience = patience; this.bodies = new Map(); this.seats = new Map(); this.staff = []; this.t = 0; this.byAgent = new Map(); this.sounds = []; }
 
   body(id) { return this.bodies.get(this.byAgent.get(id)); }
   #seatMap(room) { let m = this.seats.get(room); if (!m) this.seats.set(room, m = new Map()); return m; }
@@ -51,8 +60,29 @@ export class Director {
   }
   #pause(b, dt, by) { b.moving = false; b.pose = 'pause'; if (b.seat && near(b, b.seat.x, b.seat.z, 0.2)) { let d = Math.atan2(by.x - b.x, by.z - b.z) - b.rot; d = Math.atan2(Math.sin(d), Math.cos(d)); b.glance = Math.max(-0.5, Math.min(0.5, d)); } else { b.rot = turn(b.rot, Math.atan2(by.x - b.x, by.z - b.z), Math.min(1, dt * 5)); b.glance = 0; } }
   #spotFor(b, a) { return a?.status === 'idle' ? this.#restSeat(b) : this.#workSeat(b); }
+
+  /** How many presents are under the tree. New ones turn up a while after the last was opened. */
+  presents(room) { if (!this.plan(room).first('tree')) return 0; let g = this.gifts.get(room); if (!g) this.gifts.set(room, g = { n: GIFTS, at: 0 }); if (!g.n && this.t > g.at) g.n = GIFTS; return g.n; }
+  /** Sends someone who is free over to the tree. @returns them, or null when nobody can */
+  openGift(room) {
+    if (!this.presents(room) || this.cleaning.has(room)) return null; const b = [...this.bodies.values()].filter((x) => x.room === room && x.idle > this.t - 0.5 && !x.step && !x.queue.length && !x.leaving).sort((p, q) => !!p.toy - !!q.toy)[0]; if (!b) return null; this.#unwrap(b); return b;
+  }
+  #unwrap(b) {
+    const spots = this.plan(b.room).places.tree, taken = [...this.bodies.values()].some((o) => o !== b && o.room === b.room && (o.step?.gift || o.queue.some((q) => q.gift)) && o.giftAt === 0); b.giftAt = taken ? 1 : 0; b.toy = null;
+    b.queue.push({ go: spots[b.giftAt], gift: true, hush: true, pose: 'unwrap', secs: 2.6, sound: 'paper', until: this.t + 40, then: () => {
+      const g = this.gifts.get(b.room); if (!this.presents(b.room)) return; g.n--; if (!g.n) g.at = this.t + REFILL; const all = Object.keys(TOYS), had = [...this.bodies.values()].map((o) => o.toy), left = all.filter((x) => !had.includes(x)), from = left.length ? left : all;
+      b.toy = from[Math.floor(this.random() * from.length)]; b.mood = 'gift'; b.moodUntil = this.t + 1.6; this.sounds.push('done'); this.say(b, TOYS[b.toy], 5, 'did'); b.queue.unshift({ pose: 'play', secs: 9 + this.random() * 7, hush: true });
+    } });
+  }
+  /** Now and then someone with nothing to do gets up: for a present, to play with what was in it, for a chat, or for a little dance. @returns true when they have something new to do */
+  #play(b) {
+    b.idle = this.t; if (!this.playful) return false; b.fun ??= this.t + 12 + this.random() * 30; if (this.t < b.fun || b.moving) return false; b.fun = this.t + 30 + this.random() * 50; const { grid } = this.plan(b.room), r = this.random();
+    if (this.presents(b.room) && (!b.toy || r < 0.35)) { this.#unwrap(b); return true; } const spot = () => { for (let i = 0; i < 12; i++) { const x = 1.6 + this.random() * (W - 3.2), z = 3.4 + this.random() * (D - 5); if (grid.isFree(x, z) && ![...this.bodies.values()].some((o) => o.room === b.room && Math.hypot(o.x - x, o.z - z) < 1.2)) return { x, z, rot: Math.PI / 4 }; } return null; };
+    const mate = [...this.bodies.values()].find((o) => o !== b && o.room === b.room && o.idle > this.t - 0.5 && !o.step && !o.queue.length && !o.moving), at = spot(); if (mate && r > 0.65) { b.queue.push({ to: mate.key, pose: 'talk', secs: 4, until: this.t + 30, hush: true }); return true; }
+    if (!at) return false; b.queue.push({ go: at, pose: b.toy ? 'play' : 'dance', secs: b.toy ? 10 + this.random() * 8 : 5, until: this.t + 30, hush: true }); return true;
+  }
   #make(key, o) {
-    const b = { key, room: o.room, x: DOOR.x, z: DOOR.z, rot: DOOR.rot, pose: 'stand', path: null, queue: [], step: null, stepT: 0, carry: null, bubble: null, moving: false, speed: 0, seat: null, agentId: null, staffId: null, leader: false, tripAt: {}, streak: 0, waitFor: 0, mood: '', leaving: false, born: this.t, ...o };
+    const b = { key, room: o.room, x: DOOR.x, z: DOOR.z, rot: DOOR.rot, pose: 'stand', path: null, queue: [], step: null, stepT: 0, carry: null, bubble: null, moving: false, speed: 0, seat: null, agentId: null, staffId: null, leader: false, tripAt: {}, streak: 0, waitFor: 0, mood: '', leaving: false, ling: 0, guest: false, pal: null, a: null, handed: false, toy: null, born: this.t, ...o };
     this.bodies.set(key, b); return b;
   }
   #place(b, s) { b.x = s.x; b.z = s.z; b.rot = s.rot; }
@@ -63,21 +93,38 @@ export class Director {
     this.hq = this.#hq(world);
     // Only Claudes that are really running are in the building.
     for (const a of agents.filter((x) => x.kind === 'leader' && x.status !== 'asleep')) {
-      const key = `L:${a.id}`; live.add(key); let b = this.bodies.get(key); if (b?.leaving) this.#stay(b);
-      if (!b) { b = this.#make(key, { room: a.project, leader: true, agentId: a.id }); this.byAgent.set(a.id, key); if (instant) this.#place(b, this.#spotFor(b, a)); }
+      const key = `L:${a.id}`; live.add(key); let b = this.bodies.get(key); if (b?.leaving || b?.ling) this.#stay(b);
+      if (b && a.host) b.sdk = a.host === 'sdk'; if (!b) { b = this.#make(key, { room: a.project, leader: true, agentId: a.id, sdk: a.host === 'sdk' }); this.byAgent.set(a.id, key); if (instant) this.#place(b, this.#spotFor(b, a)); }
     }
     for (const a of agents.filter((x) => x.kind === 'helper')) {
       const mine = this.bodies.get(this.byAgent.get(a.id));
-      if (mine) { live.add(mine.key); if (mine.leaving && a.status !== 'done') this.#stay(mine); continue; }
+      if (mine) { live.add(mine.key); if (a.status !== 'done') { mine.handed = false; if (mine.leaving || mine.ling) this.#stay(mine); } else if (!mine.handed && !instant) this.#handIn(mine, a); continue; }
       if (a.status === 'done') continue;
       // A member of staff comes in as themselves; a second copy at the same time is a separate Claude.
-      const staffed = staff.some((s) => s.id === a.type), key = `S:${a.type}`, old = staffed && this.bodies.get(key); let b;
-      if (old && old.leaving && old.room === a.project) { b = old; this.byAgent.delete(b.agentId); b.agentId = a.id; this.#stay(b); } else b = this.#make(staffed && !old ? key : `T:${a.id}`, { room: a.project, agentId: a.id, staffId: staffed && !old ? a.type : null });
+      // Whoever is still around from the last job, or visiting, gets up and takes this one.
+      const staffed = staff.some((s) => s.id === a.type), key = `S:${a.type}`, pal = staffed ? null : this.cast(a, this.bodies), idle = (x) => x && (x.leaving || x.ling || !x.agentId); let old = staffed ? this.bodies.get(key) : pal && [...this.bodies.values()].find((x) => x.pal === pal && idle(x)), b;
+      if (idle(old) && old.room !== a.project) { this.#gone(old); old = null; }
+      if (idle(old)) { b = old; if (this.byAgent.get(b.agentId) === b.key) this.byAgent.delete(b.agentId); b.agentId = a.id; b.handed = false; this.#stay(b); } else b = this.#make(staffed && !old ? key : `T:${a.id}`, { room: a.project, agentId: a.id, pal, staffId: staffed && !old ? a.type : null });
       this.byAgent.set(a.id, b.key); live.add(b.key);
       if (instant) { b.room = a.project; b.queue = []; this.#place(b, this.#workSeat(b)); }
     }
-    for (const [key, b] of this.bodies) if (!live.has(key) && !b.leaving && !b.cleaner) this.#dismiss(b);
+    const asked = new Set(); for (const [key, g] of Object.entries(this.guests())) {
+      let b = this.bodies.get(key) || (g.pal && [...this.bodies.values()].find((x) => x.pal === g.pal && !x.leaving)); if (b && !b.agentId && b.room !== g.room) { this.#gone(b); b = null; }
+      if (!b) { b = this.#make(key, { room: g.room, staffId: g.staff || null, pal: g.pal || null }); if (instant) this.#place(b, this.#restSeat(b)); } else if (b.leaving || b.ling) this.#stay(b); b.guest = true; asked.add(b); live.add(b.key);
+    }
+    for (const b of this.bodies.values()) {
+      if (b.guest && !asked.has(b)) { b.guest = false; if (!b.agentId || b.handed) { this.#dismiss(b); continue; } }
+      const a = world.agents[b.agentId]; if (a) b.a = a; else if (b.a && b.a.status !== 'done') b.a = { ...b.a, status: 'done', action: null, ask: null, open: {} };
+      if (!live.has(b.key) && !b.leaving && !b.cleaner) this.#rest(b);
+    }
   }
+  /** Finished for now. They stay a while, on the couch or playing, in case there is more to do. */
+  #rest(b) {
+    if (b.guest) { if (this.byAgent.get(b.agentId) === b.key) this.byAgent.delete(b.agentId); b.agentId = b.a = null; b.handed = false; return this.#stay(b); } if (b.leaving) return; const now = this.clock(), ms = this.linger(); if (!ms) return this.#dismiss(b);
+    // A chat run from here closes by itself after a quiet while. That time already counts.
+    if (!b.ling) { this.#stay(b); b.ling = (b.leader && b.sdk ? Math.min(now, b.a?.lastAt || now) : now) + ms; } if (now >= b.ling) this.#dismiss(b);
+  }
+  #gone(b) { this.#release(b); this.bodies.delete(b.key); if (this.byAgent.get(b.agentId) === b.key) this.byAgent.delete(b.agentId); }
   #hq(world) {
     const score = new Map(); for (const a of Object.values(world.agents)) { const s = (a.status === 'busy' || a.status === 'waiting' ? 1e14 : a.status === 'idle' ? 1e13 : 0) + a.lastAt; score.set(a.project, Math.max(score.get(a.project) || 0, s)); }
     let best = null, bs = -1; for (const [p, s] of score) if (s > bs) { bs = s; best = p; }
@@ -85,13 +132,13 @@ export class Director {
     if (this.hq && score.has(this.hq) && score.get(this.hq) >= 1e14) return this.hq;
     return best;
   }
-  #stay(b) { b.leaving = false; b.queue = []; b.step = null; b.path = null; b.aim = null; }
-  #dismiss(b) { b.leaving = true; b.step = null; b.queue = [{ pose: 'wave', secs: 1.4 }, { go: DOOR, then: () => { this.#release(b); this.bodies.delete(b.key); if (this.byAgent.get(b.agentId) === b.key) this.byAgent.delete(b.agentId); } }]; }
+  #stay(b) { b.leaving = false; b.ling = 0; b.carry = null; b.queue = []; b.step = null; b.path = null; b.aim = null; }
+  #dismiss(b) { b.leaving = true; b.toy = null; b.step = null; b.queue = [{ pose: 'wave', secs: 1.4 }, { go: DOOR, then: () => this.#gone(b) }]; }
   say(b, text, secs = 5, kind = 'talk') { if (b && text) b.bubble = { text, until: this.t + secs, kind }; }
 
   /** Someone comes over when the bell rings: whoever is free, or else the captain. They stay until they have an answer. */
   summon(room, lead) {
-    const free = [...this.bodies.values()].filter((b) => b.room === room && b.agentId && !b.leaving && !(b.waitFor > this.t)), b = free.find((x) => x.agentId !== lead && x.pose !== 'type' && !x.step && ['sit', 'rest', 'lounge', 'nap'].includes(x.pose)) || free.find((x) => x.agentId === lead) || free[0]; if (!b) return null;
+    const free = [...this.bodies.values()].filter((b) => b.room === room && b.agentId && !b.leaving && !b.ling && !b.handed && !(b.waitFor > this.t)), b = free.find((x) => x.agentId !== lead && x.pose !== 'type' && !x.step && ['sit', 'rest', 'lounge', 'nap'].includes(x.pose)) || free.find((x) => x.agentId === lead) || free[0]; if (!b) return null;
     const at = this.plan(room).places.bell?.[0]; b.answering = true; b.queue = b.queue.filter((q) => !q.bell); b.queue.unshift({ ...(at ? { go: at } : {}), bell: true, pose: 'talk', secs: 1, say: 'Coming! Let me see…', hold: () => b.answering, keep: true }); return b;
   }
   reply(b, text) { if (!b) return; b.answering = false; this.say(b, text, Math.min(22, 9 + text.length / 12), 'answer'); if (b.step?.bell) { b.step.secs = b.stepT + 5; b.step.say = null; } else for (const q of b.queue) if (q.bell) { q.say = null; q.secs = 5; } }
@@ -129,14 +176,14 @@ export class Director {
       case 'handoff': {
         const g = this.body(e.from); if (g && g !== b && g.room === b.room && !g.leaving && g.queue.length < 3) g.queue.push({ to: b.key, carry: 'page', pose: 'give', secs: 1, say: `Here’s ${file(e.file)}`, until: this.t + 20, then: () => { this.sounds.push('paper'); } }); break;
       }
-      case 'say': this.say(b, gist(e.text, 170), Math.min(14, 6 + Math.min(170, e.text.length) / 18), 'say'); break;
+      case 'say': { const text = gist(e.text, 900); this.say(b, text, Math.min(26, 6 + text.length / 18), 'say'); break; }
       case 'report': this.#toTable(b, { carry: 'page', pose: 'give', sound: 'paper' }); break;
       case 'result': if (a.did?.t === e.t && (!b.bubble || b.bubble.kind === 'did')) this.say(b, a.did.text, 5, 'did'); if (!e.ok && !e.denied) { b.mood = 'oops'; b.moodUntil = this.t + 2.2; } break;
       case 'prompt': if (e.from === 'you') { b.mood = 'alert'; b.moodUntil = this.t + 1.6; b.wakeT = this.t; const r = world.rooms[b.room]?.reports?.findLast((x) => x.agent === a.id); if (r && this.table.get(b.room) === r.id) { const keep = r.at === 'desk'; this.#toTable(b, { pose: 'file', sound: keep ? 'paper' : 'drawer', say: keep ? 'I’ll keep my report handy' : 'Filing my last report' }, () => { if (keep) b.carry = 'page'; }); } } b.busySince = this.t; break;
       case 'aside': b.mood = 'alert'; b.moodUntil = this.t + 1.6; this.say(b, 'Got your message!', 4, 'did'); break;
       case 'ask': this.sounds.push('ping'); break;
       case 'rest': if (a.kind === 'leader' && !e.interrupted && this.t - (b.busySince ?? this.t) > 8) { b.queue.push({ pose: 'cheer', secs: 2.2, until: this.t + 20 }); this.sounds.push('done'); } break;
-      case 'status': if (e.status === 'done' && a.kind === 'helper') this.#handIn(b, a); break;
+      case 'status': if (e.status === 'done' && a.kind === 'helper' && !b.handed) this.#handIn(b, a); break;
     }
   }
   #find(to, from, world) {
@@ -145,9 +192,9 @@ export class Director {
     const o = Object.values(world.agents).filter((x) => x.project === from.project && x.id !== from.id && (x.type === to || x.title === to)).sort((x, y) => y.lastAt - x.lastAt)[0]; return o && this.body(o.id);
   }
   #handIn(b, a) {
-    const lead = this.body(a.parent); const free = () => { b.carry = null; this.#release(b); this.#dismiss(b); };
-    b.queue = []; b.step = null; b.waitFor = 0;
-    if (lead && lead.room === b.room) b.queue.push({ to: lead.key, carry: 'page', pose: 'give', secs: 1.4, say: a.say ? gist(a.say, 150) : a.title ? `Done: ${a.title}` : 'All done!', then: () => { this.sounds.push('paper'); } });
+    const lead = this.body(a.parent); const free = () => { b.carry = null; this.#release(b); this.#rest(b); };
+    b.handed = true; b.queue = []; b.step = null; b.waitFor = 0;
+    if (lead && lead.room === b.room) b.queue.push({ to: lead.key, carry: 'page', pose: 'give', secs: 1.4, say: a.say ? gist(a.say, 600) : a.title ? `Done: ${a.title}` : 'All done!', then: () => { this.sounds.push('paper'); } });
     b.queue.push({ pose: 'cheer', secs: 1.3, then: free, keep: true });
   }
   update(dt, world) {
@@ -157,13 +204,15 @@ export class Director {
       const p = this.plan(b.room); if (b.planV !== p.v) { b.planV = p.v; b.path = b.aim = null; if ((b.seat?.type === 'lap' && !p.grid.isFree(b.seat.x, b.seat.z)) || (b.seat?.item && !p.items[b.seat.item])) this.#release(b); }
       const c = this.cleaning.get(b.room); if (c && !b.cleaner) { this.#pause(b, dt, c.b); if (b.bubble && b.bubble.until < this.t) b.bubble = null; continue; }
       if (b.cleaner && c) this.litter(b.room).sweep(b.x, b.z, 0.6);
-      this.#one(b, dt, world.agents[b.agentId]);
+      this.#one(b, dt, world.agents[b.agentId] || b.a);
     }
   }
   #one(b, dt, a) {
     if (b.bubble && b.bubble.until < this.t) b.bubble = null;
     if (b.mood && b.moodUntil < this.t) b.mood = '';
     b.waiting = a?.status === 'waiting' && !!a; b.riding = b.ride > this.t;
+    // Free: visiting, finished and staying a little, or an open chat with nothing to do. Play stops the moment there is work.
+    const free = !b.leaving && (b.ling > 0 || (b.guest && !(a && a.status !== 'done')) || a?.status === 'idle'); if (!free) { if (b.step?.hush) { b.step = b.path = b.aim = null; } if (b.queue.some((q) => q.hush)) b.queue = b.queue.filter((q) => !q.hush); }
     if (!b.step) { while (b.queue.length && b.queue[0].until && b.queue[0].until < this.t) { const dead = b.queue.shift(); if (dead.urgent) dead.then?.(); } if (b.queue.length) { b.step = b.queue.shift(); b.stepT = -1; if (b.step.carry) b.carry = b.step.carry; } }
     const s = b.step;
     if (s) {
@@ -183,13 +232,14 @@ export class Director {
       return;
     }
     if (b.waitFor > this.t) { b.pose = 'stand'; b.moving = false; return; }
-    if (a && a.status !== 'done') {
-      const seat = this.#spotFor(b, a);
-      if (this.#goTo(b, seat, dt, false, a.status === 'idle' ? 0.7 : 1)) return;
+    if (b.ling) { b.ling = Math.min(b.ling, this.clock() + this.linger()); if (this.clock() >= b.ling) return this.#dismiss(b); }
+    if (free || (a && a.status !== 'done')) {
+      if (!free) b.toy = null; else if (this.#play(b)) return; const seat = free ? this.#restSeat(b) : this.#workSeat(b);
+      if (this.#goTo(b, seat, dt, false, free ? 0.7 : 1)) return;
       if (b.carry) b.carry = null;
       const look = b.lookAt && b.lookAt.until > this.t && this.bodies.get(b.lookAt.key);
       if (look) b.rot = turn(b.rot, Math.atan2(look.x - b.x, look.z - b.z), Math.min(1, dt * 6)); else b.lookAt = null;
-      b.pose = a.status === 'waiting' ? 'wave' : a.status === 'asleep' ? 'sleep' : a.status === 'idle' ? this.#relax(b) : WORK_POSE[a.action?.verb] || (a.action ? 'type' : 'think'); return;
+      b.pose = free ? this.#relax(b) : a.status === 'waiting' ? 'wave' : a.status === 'asleep' ? 'sleep' : WORK_POSE[a.action?.verb] || (a.action ? 'type' : 'think'); return;
     }
     b.pose = 'stand'; b.moving = false;
   }

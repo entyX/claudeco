@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { Captain, explain } from '../src/main/captain.js'; import { listCommands } from '../src/core/commands.js';
+import { Captain, explain } from '../src/main/captain.js'; import { listCommands } from '../src/core/commands.js'; import { CARRY_ON } from '../src/core/transcript.js';
 /** Stands in for the SDK: answers each message, asking first when the text says so. */
 function fake(seen) {
   return async () => ({ prompt, options }) => {
@@ -28,7 +28,7 @@ test('compacting reports when it starts, when it is done, and when there was not
   const b = lab({ short: true }); await b.c.compact({ resume: 'S', cwd: '/' }); await until(() => b.c.state('S').state === 'idle'); assert.ok(b.seen.states.some((s) => s.nothing)); b.c.closeAll();
 });
 test('it lets go of a quiet chat, and says so when something breaks', async () => { const { c } = lab({ rest: 30 }); await c.send({ resume: 'S', cwd: '/', content: 'hi' }); await until(() => !c.has('S')); const b = lab(); await b.c.send({ resume: 'S', cwd: '/', content: 'boom' }); await until(() => b.seen.states.at(-1).state === 'off'); assert.equal(b.seen.states.at(-1).error, 'broke'); await assert.rejects(new Captain({ query: null, bin: null, tell() {} }).send({ content: 'x' }), /isn’t installed/); });
-test('requests are explained in plain words, and long ones say they were shortened', () => { assert.equal(explain('Bash', { command: 'ls' }).what, 'The captain wants to run a command'); assert.match(explain('Write', { file_path: '/a', content: 'x'.repeat(9000) }).detail, /more characters$/); });
+test('requests are explained in plain words, and long ones say they were shortened', () => { assert.equal(explain('Bash', { command: 'ls' }).what, 'The king wants to run a command'); assert.match(explain('Write', { file_path: '/a', content: 'x'.repeat(9000) }).detail, /more characters$/); });
 test('the slash menu has built-in commands, the project’s own, and skills', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'office-')), proj = path.join(home, 'proj'); const put = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
   put(path.join(proj, '.claude/commands/ship/it.md'), '---\ndescription: Ship it\n---\n'); put(path.join(proj, '.claude/skills/bake/SKILL.md'), '---\nname: bake\ndescription: Bake bread\n---\n'); put(path.join(home, '.claude/skills/paint/SKILL.md'), '---\nname: paint\ndescription: Paint\n---\n');
@@ -44,4 +44,13 @@ test('auto mode is used only when chosen, running chats follow the switch, and o
   const { seen, c } = lab({ auto: true }); await c.send({ resume: 'S', cwd: '/', content: 'hi' }); assert.equal(seen.options.permissionMode, 'auto'); await until(() => c.state('S').state === 'idle'); seen.auto = false; await c.retune(); assert.deepEqual(seen.modes, ['default']); await c.send({ resume: 'S', cwd: '/', content: 'again' }); assert.equal(seen.modes.length, 1);
   seen.auto = true; await c.retune(); seen.auto = false; seen.refuse = true; await assert.rejects(c.send({ resume: 'S', cwd: '/', content: 'more' }), /asking first/); assert.ok(!seen.got.includes('more')); c.closeAll();
   const b = lab({ refuse: true }); await b.c.send({ resume: 'T', cwd: '/', content: 'hi' }); b.seen.auto = true; await b.c.retune(); assert.ok(b.seen.states.some((s) => /still asks/.test(s.error || ''))); assert.ok(b.c.has('T')); b.c.closeAll();
+});
+
+test('a copy carries on in a new chat and leaves the open one alone, and a helper can run a chat', async () => {
+  const { seen, c } = lab(); const id = await c.send({ resume: 'S', copy: true, cwd: '/', content: 'hi' }); assert.notEqual(id, 'S'); assert.deepEqual([seen.options.resume, seen.options.forkSession, seen.options.sessionId], ['S', true, id]); assert.ok(!c.has('S')); await c.send({ resume: id, cwd: '/', content: 'more' }); assert.equal(c.runs.size, 1); c.closeAll();
+  const b = lab(); b.c.team = () => 'Pick Mika first.'; await b.c.send({ cwd: '/', content: 'hi' }); assert.equal(b.seen.options.systemPrompt.append, 'Pick Mika first.'); assert.equal(b.seen.options.agent, undefined); await b.c.send({ cwd: '/', content: 'hi', agent: 'mika' }); assert.equal(b.seen.options.agent, 'mika'); assert.equal(b.seen.options.systemPrompt.append, undefined); b.c.closeAll();
+});
+test('“Read it now” ends the step, refuses what it was asking for, and has Claude carry on without calling it an error', async () => {
+  const got = [], states = []; let cut; const query = async () => ({ prompt, options }) => { const run = (async function* () { const it = prompt[Symbol.asyncIterator](); got.push((await it.next()).value.message.content); yield { type: 'assistant' }; const ask = options.canUseTool('Bash', { command: 'sleep 900' }, { signal: new AbortController().signal }); await new Promise((r) => { cut = r; }); got.push((await ask).behavior); yield { type: 'result', is_error: true, errors: ['interrupted'] }; got.push((await it.next()).value.message.content, (await it.next()).value.message.content); yield { type: 'result', result: 'ok', num_turns: 1 }; await it.next(); })(); run.interrupt = async () => cut(); run.close = () => {}; return run; };
+  const c = new Captain({ query, bin: '/x', tell: (s) => states.push(s) }); assert.equal(await c.nudge('S'), false); await c.send({ resume: 'S', cwd: '/', content: 'long job' }); await until(() => c.state('S').ask); await c.send({ resume: 'S', cwd: '/', content: 'wait, use blue' }); assert.equal(await c.nudge('S'), true); await until(() => c.state('S').state === 'idle'); assert.deepEqual(got, ['long job', 'deny', 'wait, use blue', CARRY_ON]); assert.ok(!states.some((s) => s.error)); c.closeAll();
 });

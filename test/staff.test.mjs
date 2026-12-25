@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { hire, listAgents, slugify, update, ownFile } from '../src/core/staff.js';
+import { agentFile, hire, listAgents, refreshHires, slugify, teamNote, update, ownFile } from '../src/core/staff.js';
 import { frontmatter, listSkills } from '../src/core/skills.js';
 import { ROLES, suggestSkills, givenRole, pretty } from '../src/core/roles.js';
+import { recentChats } from '../src/core/chats.js';
 import { Store } from '../src/core/store.js';
 
 const home = () => fs.mkdtempSync(path.join(os.tmpdir(), 'office-home-'));
@@ -46,4 +47,13 @@ test('helpers are named after a role only when they were given one', () => {
   const n = (type, title) => givenRole(type, title)?.name ?? null;
   assert.equal(n('general-purpose', 'Find a cake photo gallery'), null); assert.equal(n(undefined, undefined), null); assert.equal(n('general-purpose', 'Critic: buildings and trees diff'), 'Critic'); assert.equal(n('general-purpose', 'Builder B: signs'), 'Builder'); assert.equal(n('general-purpose', 'Builder for the site'), null);
   assert.equal(n('web-fetch', 'Read docs'), 'Researcher'); assert.equal(n('3d-modeler', 'x'), '3D modeler'); assert.equal(pretty('3d-3d-analyst'), '3D analyst'); assert.equal(n('zsl:code-reviewer'), 'Code reviewer');
+});
+test('kings hear about the people you hired, and older files learn to ask for them first', () => {
+  const h = home(), spec = { name: 'Mika', role: 'critic', skills: ['zsl:code-review'] }, { file } = hire(h, spec); assert.match(frontmatter(fs.readFileSync(file, 'utf8')).data.description, /pick them before/); assert.equal(refreshHires(h), 0);
+  const old = agentFile({ slug: 'mika', ...spec }, true); fs.writeFileSync(file, old); assert.equal(refreshHires(h), 1); assert.match(fs.readFileSync(file, 'utf8'), /pick them before/); const mine = `${old}\nMy own words.\n`; fs.writeFileSync(file, mine); assert.equal(refreshHires(h), 0); assert.equal(fs.readFileSync(file, 'utf8'), mine);
+  put(h, 'agents/other.md', '---\nname: other\ndescription: Not hired here\n---\nHi\n'); const note = teamNote(listAgents(h)); assert.match(note, /- mika: .*zsl:code-review/); assert.doesNotMatch(note, /other:/); assert.equal(teamNote([]), '');
+});
+test('earlier chats are listed newest first, by title, without empty ones or names that lead elsewhere', () => {
+  const h = home(), root = path.join(h, '.claude'), add = (id, at, ...l) => { const f = put(h, `projects/p1/${id}.jsonl`, l.map((x) => JSON.stringify(x)).join('\n')); fs.utimesSync(f, at, at); };
+  add('a', 100, { type: 'ai-title', aiTitle: 'First title' }, { type: 'ai-title', aiTitle: 'Bake a cake' }); add('b', 200, { type: 'last-prompt', lastPrompt: 'Paint the shed' }); add('c', 300, { type: 'user' }); assert.deepEqual(recentChats(root, 'p1').map((c) => [c.id, c.title]), [['b', 'Paint the shed'], ['a', 'Bake a cake']]); assert.deepEqual([recentChats(root, '..'), recentChats(root, 'a/b'), recentChats(root, 'none')], [[], [], []]);
 });

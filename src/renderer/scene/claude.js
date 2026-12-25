@@ -27,6 +27,14 @@ const hatGeo = {
   scarf: (k) => { k.box(1.1, 0.17, 0.82, '#E77FA3', 0, -0.74, 0, { r: 0.08 }); k.box(0.2, 0.34, 0.1, '#D9648D', 0.24, -0.98, 0.42, { r: 0.04 }); },
 };
 const propGeo = {
+  gift: (k) => { k.box(0.3, 0.24, 0.3, '#E4475B', 0, 0, 0, { r: 0.015 }).box(0.31, 0.25, 0.05, '#FFF3D6', 0, 0, 0, { r: 0 }).box(0.05, 0.25, 0.31, '#FFF3D6', 0, 0, 0, { r: 0 }).torus(0.05, 0.015, '#FFF3D6', -0.05, 0.28, 0, { ry: 0.5 }).torus(0.05, 0.015, '#FFF3D6', 0.05, 0.28, 0, { ry: -0.5 }); },
+  car: (k) => { k.box(0.24, 0.11, 0.42, '#E4475B', 0, 0.04, 0, { r: 0.04 }).box(0.2, 0.11, 0.2, '#BFE6F5', 0, 0.14, -0.02, { r: 0.035 }).box(0.16, 0.02, 0.14, '#E4475B', 0, 0.245, -0.02, { r: 0.01 }); for (const x of [-0.12, 0.12]) for (const z of [-0.13, 0.13]) k.cyl(0.058, 0.058, 0.045, '#2E2440', x, 0.036, z, { rz: Math.PI / 2 }); for (const x of [-0.07, 0.07]) k.ball(0.022, '#FFF3B0', x, 0.1, 0.21); },
+  teddy: (k) => { const b = '#B07B4A', l = '#E2BD8C'; k.ball(0.13, b, 0, 0.12, 0, { s: [1, 1.05, 0.85] }).ball(0.11, b, 0, 0.32, 0.01).ball(0.05, l, 0, 0.3, 0.1).ball(0.018, '#2E2440', 0, 0.31, 0.145); for (const s of [-1, 1]) k.ball(0.045, b, s * 0.085, 0.41, 0).ball(0.014, '#2E2440', s * 0.04, 0.35, 0.105).ball(0.05, b, s * 0.13, 0.18, 0.04).ball(0.06, b, s * 0.08, 0.03, 0.09); k.box(0.12, 0.035, 0.03, '#D7336C', 0, 0.21, 0.1, { r: 0.012 }); },
+  robot: (k) => { k.box(0.24, 0.22, 0.17, '#9FB4C7', 0, 0.09, 0, { r: 0.02 }).box(0.2, 0.15, 0.16, '#C9D8E5', 0, 0.33, 0, { r: 0.02 }).cyl(0.01, 0.01, 0.07, '#5E6B7A', 0, 0.48, 0).ball(0.022, '#E4475B', 0, 0.56, 0).box(0.12, 0.06, 0.02, '#FFD35C', 0, 0.17, 0.085, { r: 0.005 }); for (const s of [-1, 1]) k.ball(0.024, '#3AA6E0', s * 0.045, 0.41, 0.08).box(0.05, 0.16, 0.06, '#7F95AA', s * 0.15, 0.13, 0, { r: 0.015 }).box(0.075, 0.09, 0.1, '#7F95AA', s * 0.065, 0, 0.01, { r: 0.015 }); },
+  plane: (k) => { k.add(new THREE.CapsuleGeometry(0.065, 0.32, 5, 12), '#F5F0E6', 0, 0.12, 0, { rx: Math.PI / 2 }).box(0.62, 0.022, 0.12, '#5BA7E0', 0, 0.11, 0.03, { r: 0.008 }).box(0.24, 0.02, 0.075, '#5BA7E0', 0, 0.13, -0.2, { r: 0.008 }).box(0.02, 0.11, 0.08, '#E4475B', 0, 0.15, -0.2, { r: 0.008 }).box(0.2, 0.024, 0.02, '#B5733A', 0, 0.108, 0.245, { r: 0.005, rz: 0.5 }).ball(0.045, '#8ED0F0', 0, 0.18, 0.06, { s: [0.8, 0.7, 1.4] }); },
+  duck: (k) => { k.ball(0.14, '#FFD23F', 0, 0.11, 0, { s: [0.95, 0.8, 1.2] }).ball(0.095, '#FFD23F', 0, 0.27, 0.09).box(0.09, 0.028, 0.08, '#F58A3C', 0, 0.235, 0.19, { r: 0.012 }).ball(0.05, '#FFD23F', 0, 0.17, -0.165, { s: [0.7, 0.7, 1] }); for (const s of [-1, 1]) k.ball(0.015, '#2E2440', s * 0.05, 0.3, 0.165).ball(0.06, '#F7C325', s * 0.115, 0.13, -0.01, { s: [0.4, 0.75, 1.2] }); },
+  train: (k) => { k.box(0.17, 0.09, 0.4, '#2F7D52', 0, 0.05, 0, { r: 0.015 }).cyl(0.075, 0.075, 0.23, '#3F9E6B', 0, 0.075, 0.07, { rx: Math.PI / 2 }).box(0.17, 0.2, 0.13, '#E4475B', 0, 0.1, -0.12, { r: 0.015 }).box(0.21, 0.025, 0.17, '#2E2440', 0, 0.3, -0.12, { r: 0.008 }).cyl(0.032, 0.024, 0.1, '#2E2440', 0, 0.25, 0.13).box(0.15, 0.05, 0.06, '#F2C14E', 0, 0.02, 0.22, { r: 0.01 }); for (const x of [-0.09, 0.09]) for (const z of [-0.13, 0, 0.13]) k.cyl(0.048, 0.048, 0.03, '#F2C14E', x, 0.03, z, { rz: Math.PI / 2 }); },
+  rocket: (k) => { k.cyl(0.085, 0.1, 0.27, '#F5F0E6', 0, 0.09, 0).add(new THREE.ConeGeometry(0.085, 0.16, 18), '#E4475B', 0, 0.44, 0).cyl(0.06, 0.075, 0.05, '#5E6B7A', 0, 0.04, 0).cyl(0.036, 0.036, 0.03, '#5BA7E0', 0, 0.23, 0.08, { rx: Math.PI / 2 }); for (let i = 0; i < 3; i++) { const a = i * 2.094; k.box(0.025, 0.13, 0.1, '#E4475B', Math.sin(a) * 0.12, 0.04, Math.cos(a) * 0.12, { r: 0.008, ry: a }); } },
   broom: (k) => { k.add(new THREE.CylinderGeometry(0.026, 0.026, 1.15, 8), '#B5733A', 0, 0.22, 0.02, { rx: -0.34 }).box(0.44, 0.1, 0.13, '#C92A62', 0, -0.36, 0.21, { r: 0.03 }).box(0.46, 0.13, 0.12, '#F2C14E', 0, -0.47, 0.23, { r: 0.015 }); },
   bag: (k) => { k.ball(0.3, '#3D3553', 0, 0.02, 0, { s: [1, 0.95, 0.9] }).ball(0.08, '#3D3553', 0, 0.33, 0).torus(0.075, 0.02, '#FFE08A', 0, 0.28, 0, { rx: Math.PI / 2 }); },
   folder: (k) => { k.box(0.46, 0.34, 0.05, '#F2C14E', 0, 0, 0, { r: 0.02 }); k.box(0.18, 0.07, 0.05, '#F2C14E', -0.12, 0.31, 0, { r: 0.02 }); k.box(0.38, 0.28, 0.02, '#FFFDF6', 0.01, 0.05, 0.03, { r: 0 }); },
@@ -34,7 +42,7 @@ const propGeo = {
   envelope: (k) => { k.box(0.5, 0.32, 0.03, '#FFFDF6', 0, 0, 0, { r: 0.01 }); for (const x of [-1, 1]) k.box(0.3, 0.025, 0.01, '#C92A62', x * 0.115, 0.2, 0.018, { r: 0, rz: x * 0.55 }); },
   laptop: (k) => { k.box(0.56, 0.035, 0.38, '#CFCAD9', 0, 0, 0, { r: 0.015 }); k.box(0.56, 0.36, 0.03, '#CFCAD9', 0, 0.03, 0.2, { r: 0.015, rx: 0.22 }); },
 };
-const emotes = {}; const EMOTE = { zzz: ['Zz', '#6C7BD9'], think: ['…', '#3A2440'], alert: ['!', '#D7336C'], oops: ['?!', '#D7336C'], heart: ['♥', '#D7336C'], done: ['✓', '#2F8F6B'] };
+const emotes = {}; const EMOTE = { zzz: ['Zz', '#6C7BD9'], think: ['…', '#3A2440'], alert: ['!', '#D7336C'], oops: ['?!', '#D7336C'], heart: ['♥', '#D7336C'], done: ['✓', '#2F8F6B'], gift: ['!', '#2F8F6B'] };
 function emoteTex(k) { return (emotes[k] ||= sheet(96, 96, (g) => { const [t, c] = EMOTE[k]; g.fillStyle = '#fff'; g.beginPath(); g.arc(48, 44, 38, 0, 7); g.fill(); g.beginPath(); g.moveTo(34, 74); g.lineTo(48, 94); g.lineTo(62, 74); g.fill(); g.fillStyle = c; g.font = `800 ${t.length > 1 ? 42 : 54}px "Gabarito Variable"`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 48, t === '…' ? 34 : 46); }).tex); }
 const pickMat = new THREE.MeshBasicMaterial({ visible: false }); const black = new THREE.MeshStandardMaterial({ color: '#241A2B', roughness: 0.25 }); const white = new THREE.MeshBasicMaterial({ color: '#fff' }); const blush = new THREE.MeshStandardMaterial({ color: '#F0A28C', roughness: 1 });
 
@@ -65,7 +73,7 @@ export class ClaudeRig {
     const T = t + this.seed, pose = b.moving ? 'walk' : b.pose; const on = b.seat; const seat = !b.moving && on && Math.hypot(b.x - on.x, b.z - on.z) < 0.15 ? on : null;
     this.root.position.x = b.x; this.root.position.z = b.z; this.root.rotation.y = b.rot;
     const lift = seat ? (seat.type === 'desk' ? 0.34 : { bag: 0.2, couch: 0.3, cushion: 0.05, floor: -0.12 }[seat.soft] ?? 0) : 0; this.lift = damp(this.lift, lift, 10, dt); const seated = !!seat && (seat.type === 'desk' || !!seat.soft);
-    let legs = null, fL = 0, fR = 0, uL = 0, uR = 0, tilt = 0, roll = 0, y = 0, squash = 1, eyes = 'open', prop = b.carry, emote = null, yaw = 0; const s = Math.sin;
+    let legs = null, fL = 0, fR = 0, uL = 0, uR = 0, tilt = 0, roll = 0, y = 0, squash = 1, eyes = 'open', prop = b.carry, emote = null, yaw = 0, low = null, push = 0; const s = Math.sin;
     const breathe = s(T * 1.9) * 0.012;
     switch (pose) {
       case 'walk': { this.walkT += dt * (b.speed || 2) * 4.6; const w = this.walkT; y = Math.abs(s(w)) * 0.07; roll = s(w) * 0.055; tilt = 0.05; fL = s(w) * 0.35; fR = -s(w) * 0.35; break; }
@@ -84,12 +92,18 @@ export class ClaudeRig {
       case 'mail': fL = fR = 1.25; uL = uR = 0.05 + s(T * 2.2) * 0.14; prop = b.carry || 'envelope'; yaw = s(T * 1.1) * 0.06; break;
       case 'sweep': fL = fR = 1.25; uL = uR = -0.1; yaw = s(T * 11) * 0.42; tilt = 0.14; break;
       case 'pause': yaw = b.glance || 0; y = seated ? 0.05 : 0; fL = fR = 0.3; if (seated) legs = -1.75; break;
+      // Presents and toys. Things on wheels are pushed about on the floor; the rest is held up, and some of it flies.
+      case 'unwrap': { const w = s(T * 13); tilt = 0.3; fL = fR = 1.25; uL = -0.35 + w * 0.2; uR = -0.35 - w * 0.2; y = Math.abs(w) * 0.02; roll = s(T * 6) * 0.03; prop = 'gift'; low = 0.04; eyes = 'happy'; break; }
+      case 'play': { const roll1 = b.toy === 'car' || b.toy === 'train', fly = b.toy === 'plane' || b.toy === 'rocket'; prop = b.toy; eyes = s(T * 0.7) > -0.3 ? 'happy' : 'open'; if (roll1) { tilt = 0.26; low = -0.02; push = s(T * 2.4); fL = fR = 1.25; uL = uR = -0.5; yaw = push * 0.18; } else if (fly) { low = 0.62 + s(T * 2.1) * 0.2; push = s(T * 1.4); fL = fR = 1.2; uL = uR = 0.75 + s(T * 2.1) * 0.25; yaw = push * 0.5; y = Math.max(0, s(T * 4.2)) * 0.09; } else { low = 0.42 + Math.abs(s(T * 4)) * 0.1; fL = fR = 1.25; uL = uR = 0.1 + Math.abs(s(T * 4)) * 0.2; roll = s(T * 2) * 0.1; y = Math.abs(s(T * 4)) * 0.05; } break; }
+      case 'dance': y = Math.abs(s(T * 5.2)) * 0.12; roll = s(T * 5.2) * 0.14; yaw = s(T * 2.6) * 0.5; uL = 0.5 + s(T * 5.2) * 0.6; uR = 0.5 - s(T * 5.2) * 0.6; eyes = 'happy'; break;
       case 'file': fL = fR = 1.3; uL = uR = -0.1 + s(T * 6) * 0.22; tilt = 0.12; break;
     }
     if (b.mood === 'oops') { emote = 'oops'; roll += s(T * 30) * 0.03; } else if (b.mood === 'alert') { emote = 'alert'; y += Math.max(0, s(T * 10)) * 0.14; }
     if (b.riding) { eyes = 'happy'; uL = uR = 0.9 + s(T * 13) * 0.15; }
     if (b.lookAt && pose !== 'walk') eyes = eyes === 'shut' ? 'open' : eyes;
     if (b.cleaner && !prop) { prop = 'broom'; if (fL < 1) { fL = fR = 1.2; uL = uR = 0; } }
+    // A toy stays in their arms while they sit with it.
+    if (b.toy && !prop && seated && pose !== 'nap' && !b.cleaner) { prop = b.toy; low = 0.3; fL = fR = 1.2; uL = uR = -0.05; } if (b.mood === 'gift') { emote = 'gift'; eyes = 'happy'; y += Math.max(0, s(T * 11)) * 0.12; }
     if (b.carry && fL < 1) { fL = fR = 1.25; uL = uR = 0.05; }
     this.tilt = damp(this.tilt, tilt, 9, dt); this.roll = damp(this.roll, roll, 12, dt); this.torso.rotation.set(this.tilt, damp(this.torso.rotation.y, yaw, 6, dt), this.roll);
     this.hop.position.y = this.lift + y; this.pick.position.y = 0.62 + this.lift; this.torso.scale.y = damp(this.torso.scale.y, squash + breathe, 14, dt);
@@ -98,7 +112,7 @@ export class ClaudeRig {
     this.nextBlink -= dt; const blink = this.nextBlink < 0.12; if (this.nextBlink < 0) this.nextBlink = 1.6 + Math.random() * 4;
     for (const e of this.eyes) { const { open, arc } = e.userData; arc.visible = eyes === 'happy'; open.visible = eyes !== 'happy'; open.scale.y = eyes === 'shut' || blink ? 0.12 : 1; }
     if (seat && seat.type !== 'desk' && ['type', 'think', 'watch'].includes(pose)) prop = 'laptop';
-    this.#prop(prop); this.hand.position.set(0, prop === 'laptop' ? 0.3 : 0.42, prop === 'laptop' ? 0.62 : 0.64);
+    this.#prop(prop); this.hand.position.set(push * 0.22, low ?? (prop === 'laptop' ? 0.3 : 0.42), prop === 'laptop' ? 0.62 : 0.64 + (low !== null && low < 0 ? 0.1 : 0)); this.hand.rotation.set(pose === 'play' && b.toy === 'rocket' ? 0.4 : 0, ['car', 'train'].includes(b.toy) && pose === 'play' ? Math.PI / 2 : 0, pose === 'play' && push && low > 0.4 ? -push * 0.35 : 0);
     this.emote.visible = !!emote; if (emote) { const m = this.emote.material; const tx = emoteTex(emote); if (m.map !== tx) { m.map = tx; m.needsUpdate = true; } this.emote.position.set(0.1, 1.72 + this.lift + y * 0.5 + s(T * 2.4) * 0.05 + (this.look.hat === 'crown' ? 0.16 : 0), 0); }
   }
   dispose() { this.emote.material.dispose(); this.root.removeFromParent(); }

@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Plan, SPARE, HOME, DOOR, W, D, WALLS, SIDES, OPENINGS, SIGN, boxesOf, hungOf, kindOf } from '../src/renderer/sim/layout.js';
-import { KINDS, GROUPS } from '../src/renderer/sim/catalog.js';
+import { KINDS, GROUPS, calendar } from '../src/renderer/sim/catalog.js';
 import { Director } from '../src/renderer/sim/director.js';
 import { createWorld, applyEvent } from '../src/core/world.js';
 
+// The tree is only there in December, so the tests say what day it is.
+const day = (s) => { calendar.now = () => new Date(s); }; day('2026-12-20T12:00');
 let seed = 1; const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-function stage(staff = []) {
-  const w = createWorld(); const d = new Director({ random }); let T = 1e12;
+function stage(staff = [], more = {}) {
+  const w = createWorld(); const d = new Director({ random, ...more }); let T = 1e12;
   const fire = (e) => { const ev = { t: T += 10, project: 'p', ...e }; const more = applyEvent(w, ev); d.event(ev, w); for (const m of more) d.event(m, w); };
   const run = (secs, each) => { for (let i = 0; i < secs * 30; i++) { d.update(1 / 30, w); each?.(); } };
   fire({ kind: 'room', name: 'P' }); fire({ kind: 'join', agent: 'L', role: 'leader' }); fire({ kind: 'status', agent: 'L', status: 'busy' }); d.sync(w, staff, { instant: true }); run(12);
@@ -123,3 +125,23 @@ test('the bell brings someone over, who waits for the answer, says it, and goes 
   const again = d.summon('p', 'L'); run(0.3); d.reply(again, 'Nearly done!'); run(7); assert.equal(L.bubble?.text, 'Nearly done!'); assert.equal(d.summon('nowhere', 'x'), null);
 });
 test('Claudes say what they did', () => { const { d, fire } = stage(); fire({ kind: 'tool', agent: 'L', id: 'e', verb: 'edit', tool: 'Edit', place: 'desk', file: '/q/a.js', label: 'editing a.js', lines: [['add', 'x']] }); fire({ kind: 'result', agent: 'L', id: 'e', ok: true, lines: [] }); assert.equal(d.body('L').bubble.text, 'Changed a.js (+1)'); fire({ kind: 'say', agent: 'L', text: 'The door opens now. Next is the window.' }); assert.match(d.body('L').bubble.text, /door opens now/); fire({ kind: 'tool', agent: 'L', id: 'f', verb: 'edit', tool: 'Edit', place: 'desk', file: '/q/b.js', label: 'editing b.js', lines: [] }); fire({ kind: 'result', agent: 'L', id: 'f', ok: true, lines: [] }); assert.match(d.body('L').bubble.text, /door opens now/, 'small steps do not talk over an update'); });
+test('people who are finished stay for a while, and whoever is still there takes the next job of their kind', () => {
+  let n = 0; const who = new Map(), { w, d, fire, run, helper } = stage([], { linger: () => 60e3, cast: (a, bodies) => { if (!who.has(a.id)) who.set(a.id, [...bodies.values()].find((b) => b.pal && (b.ling || !b.agentId))?.pal || `p${++n}`); return who.get(a.id); } });
+  const end = (id) => { fire({ kind: 'handback', agent: id, text: 'Finished.' }); fire({ kind: 'status', agent: id, status: 'done' }); }; helper('h1'); d.sync(w); run(30); const first = d.body('h1'); end('h1'); for (let i = 0; i < 20; i++) { run(1); d.sync(w); } assert.ok(d.bodies.has(first.key) && first.ling && !first.leaving);
+  helper('h2'); d.sync(w); assert.equal(d.body('h2'), first); assert.equal(first.ling, 0); run(25); assert.equal(first.pose, 'type'); end('h2'); for (let i = 0; i < 100; i++) { run(1); d.sync(w); } assert.ok(!d.bodies.has(first.key)); assert.equal(n, 1);
+});
+test('with a wait of zero, everyone leaves as soon as they are done', () => {
+  const { w, d, fire, run, helper } = stage(); helper('h'); d.sync(w); run(20); fire({ kind: 'status', agent: 'h', status: 'done' }); for (let i = 0; i < 40; i++) { run(1); d.sync(w); } assert.equal(d.body('h'), undefined);
+});
+test('two chats in one office are two kings, and each goes when its own chat closes', () => {
+  const { w, d, fire, run } = stage([], { linger: () => 5e3 }); fire({ kind: 'join', agent: 'M', role: 'leader' }); fire({ kind: 'status', agent: 'M', status: 'busy' }); d.sync(w); run(10); assert.ok(d.body('L').leader && d.body('M').leader && d.body('L') !== d.body('M'));
+  fire({ kind: 'status', agent: 'L', status: 'asleep' }); d.sync(w); assert.ok(d.body('L').ling); for (let i = 0; i < 30; i++) { run(1); d.sync(w); } assert.equal(d.body('L'), undefined); assert.ok(d.body('M'));
+});
+test('visitors come without a task, open presents, and go when they are sent home', () => {
+  const guests = { 'P:p1': { room: 'p', pal: 'p1' } }, { w, d, run } = stage([], { guests: () => guests }); d.sync(w); run(20); const b = d.bodies.get('P:p1'); assert.ok(b?.guest); assert.equal(b.seat?.type, 'rest');
+  assert.equal(d.presents('p'), 6); assert.equal(d.openGift('p'), b); assert.equal(d.openGift('p'), null); let unwrapped = false; run(14, () => { unwrapped ||= b.pose === 'unwrap'; }); assert.ok(unwrapped && b.toy); assert.equal(d.presents('p'), 5); run(20); d.playful = true; for (let i = 0; i < 60 && d.presents('p') === 5; i++) run(20); assert.ok(d.presents('p') < 5, 'they open some by themselves'); delete guests['P:p1']; d.sync(w); run(15); assert.equal(d.bodies.size, 1);
+});
+test('the tree stands there in December only, and stays away for that year once it is removed', () => {
+  assert.ok(new Plan().items.tree); const p = new Plan(); p.move('tree', 4, 7, 0); const moved = p.saved(); assert.ok(p.remove('tree') !== false); const off = p.saved(); assert.ok(!new Plan(off).items.tree);
+  try { day('2027-01-05T12:00'); assert.ok(!new Plan().items.tree); assert.deepEqual(new Plan(moved).saved().tree, moved.tree); assert.equal(new Plan(off).saved().tree, off.tree); day('2027-12-01T12:00'); assert.ok(new Plan(off).items.tree); const back = new Plan(moved).items.tree; assert.deepEqual([back.x, back.z], [moved.tree[0], moved.tree[1]]); } finally { day('2026-12-20T12:00'); }
+});

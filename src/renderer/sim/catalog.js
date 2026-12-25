@@ -2,10 +2,14 @@
 // Boxes are [x1, z1, x2, z2] around the thing's own middle: `room` is what it needs to itself, `solid` is the part nobody can walk through.
 const box = (a, b = a) => [-a, -b, a, b];
 
+/** Some pieces are only around for part of the year. Tests set the date. */
+export const calendar = { now: () => new Date() };
+export const inSeason = (kind) => KINDS[kind]?.month === undefined || calendar.now().getMonth() === KINDS[kind].month;
+
 export const GROUPS = [
   { id: 'seats', name: 'Seats', does: 'Claudes relax here when they have nothing to do. When every desk is taken, they work here on a laptop.' },
   { id: 'usage', name: 'Usage board', does: 'Shows how much of your 5-hour and weekly limits is used, and when they start over. Click it for the details.' },
-  { id: 'screen', name: 'Captain’s screen', does: 'Shows live what your main Claude is reading, writing and running. Click it to watch up close.' },
+  { id: 'screen', name: 'King’s screen', does: 'Shows live what your main Claude is reading, writing and running. Click it to watch up close.' },
   { id: 'trash', name: 'Trash can', does: 'Shows how full the chat is. Trash piles up on the floor as it fills. Click the can to compact the chat and have it all swept up.', one: true },
   { id: 'git', name: 'GitHub servers', does: 'Claudes walk here when they commit, push or pull. Click it to see what went through.', one: true },
   { id: 'mail', name: 'Mailbox', does: 'Claudes come here for anything from outside: web searches, pages and connected apps. Click it to see what came in.', one: true },
@@ -20,6 +24,7 @@ export const GROUPS = [
   { id: 'clock', name: 'Limit clock', does: 'Counts down to when your 5-hour limit starts over.' },
   { id: 'battery', name: 'Battery monitor', does: 'Shows in lights how much battery your computer has left. It pulses while charging and turns red when it is nearly empty. Click it for the details.' },
   { id: 'plant', name: 'Plant', does: 'Grows a little with every commit from this office. Click it to see them.' },
+  { id: 'tree', name: 'Christmas tree', does: 'Here all December. Claudes with nothing to do open the presents and play with what’s inside. Click it to hand one out.', one: true },
   { id: 'rug', name: 'Rug', does: 'The cat’s favourite place to nap.' },
 ];
 /** `wall` pieces have a width and a height off the floor instead of boxes; `top` ones sit on top of a wall, up beside the room's name. `tall` ones would hide something on the wall behind them. */
@@ -58,9 +63,10 @@ export const KINDS = {
   cell: { group: 'battery', name: 'Giant battery', note: 'Fills up and drains like the real one', room: box(0.46), solid: box(0.34), max: 2 },
   plant: { group: 'plant', name: 'Big leafy plant', note: 'More leaves with each commit', room: box(0.46), solid: box(0.32), max: 4 },
   cactus: { group: 'plant', name: 'Cactus', note: 'Flowers with each commit', room: box(0.36), solid: box(0.26), max: 4 },
+  tree: { group: 'tree', name: 'Christmas tree', note: 'With lights, and presents underneath', room: box(0.72), solid: box(0.5), max: 1, tall: true, month: 11 },
   rug: { group: 'rug', name: 'Round rug', note: 'Wears this office’s colour', room: box(1.8), max: 1, flat: true, still: true },
   runner: { group: 'rug', name: 'Striped rug', note: 'Long and narrow', room: box(1.7, 1.05), max: 2, flat: true },
-  lead: { name: 'Captain’s desk', room: [-1.2, -1.45, 1.2, 0.46], solid: [-1.2, -0.5, 1.2, 0.5], fixed: true },
+  lead: { name: 'King’s desk', room: [-1.2, -1.45, 1.2, 0.46], solid: [-1.2, -0.5, 1.2, 0.5], fixed: true },
   desk: { name: 'Desk', room: [-1.0, -1.45, 1.0, 0.46], solid: [-1.0, -0.5, 1.0, 0.5], fixed: true },
 };
 export const groupOf = (kind) => GROUPS.find((g) => g.id === KINDS[kind]?.group);

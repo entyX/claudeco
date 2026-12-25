@@ -1,8 +1,8 @@
 // What differs between macOS, Windows and Linux, tried for all three wherever this runs.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { asksPointer, claudePlaces, followPointer, cutsShape, editorLink, guessFolder, relaunchArgs, shortcuts, stackWindow, windowStyle } from '../src/core/system.js';
+import { asksPointer, claudePlaces, followPointer, cutsShape, editorLink, guessFolder, layers, relaunchArgs, shortcuts, stackWindow, windowStyle } from '../src/core/system.js';
 import { describeTool, lastPart } from '../src/core/describe.js'; import { Watcher } from '../src/core/watcher.js'; import { list, read } from '../src/main/browse.js';
-import { wordsFor } from '../src/renderer/ui/where.js'; import { mark, rectsOf } from '../src/renderer/ui/outline.js';
+import { wordsFor } from '../src/renderer/ui/where.js'; import { mark, markHull, rectsOf } from '../src/renderer/ui/outline.js';
 
 test('Claude Code is looked for where each system’s installers put it', () => {
   const w = claudePlaces('C:\\Users\\me', { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local', Path: 'D:\\tools;' }, 'win32');
@@ -23,7 +23,7 @@ test('the filing cabinet always uses forward slashes inside an office', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-files-')); fs.mkdirSync(path.join(root, 'a', 'b'), { recursive: true }); fs.writeFileSync(path.join(root, 'a', 'b', 'c.txt'), 'hi'); assert.equal(list(root, 'a')[0].path, 'a/b'); assert.equal(list(root, 'a/b')[0].path, 'a/b/c.txt'); assert.equal(read(root, 'a/b/c.txt').path, 'a/b/c.txt'); assert.throws(() => list(root, '..'), /outside/);
 });
 test('windows float, step back and take their shape in each system’s own way', () => {
-  const said = (mode, on) => { const a = []; stackWindow({ setAlwaysOnTop: (...x) => a.push(...x) }, mode, on); return a; }; for (const on of ['darwin', 'win32', 'linux']) assert.deepEqual(said('float', on), [true, 'floating']); assert.deepEqual(said('desktop', 'darwin'), [true, 'normal', -1]); assert.deepEqual(said('desktop', 'win32'), [false]);
+  const said = (mode, on) => { const a = []; stackWindow({ setAlwaysOnTop: (...x) => a.push(...x) }, mode, on); return a; }; for (const on of ['darwin', 'win32', 'linux']) assert.deepEqual(said('float', on), [true, 'floating']); assert.deepEqual(said('desktop', 'darwin'), [true, 'normal', -1]); assert.deepEqual(said('desktop', 'win32'), [false]); assert.deepEqual(said('normal', 'darwin'), [false]); assert.deepEqual([layers('darwin').length, layers('win32').includes('normal')], [3, false]);
   assert.equal(windowStyle('darwin').type, 'panel'); assert.equal(windowStyle('win32').type, 'toolbar'); assert.equal(windowStyle('linux').type, undefined); const x = { XDG_SESSION_TYPE: 'x11' }, y = { WAYLAND_DISPLAY: 'wayland-0' }; assert.deepEqual(['darwin', 'win32', 'linux'].map((on) => [cutsShape(on, y), asksPointer(on, x)]), [[false, false], [false, true], [true, true]]); assert.deepEqual([cutsShape('linux', x), asksPointer('linux', y)], [false, false]); assert.equal(shortcuts('darwin').layer, 'Control+Alt+O'); assert.equal(shortcuts('win32').layer, 'Super+Alt+O');
 });
 test('a window that lets clicks through still hears where the pointer is, and when it has left', async () => {
@@ -39,6 +39,10 @@ test('the drawn squares become a few rectangles that cover exactly the same squa
   for (const r of rects) for (let y = r.y / 8; y < (r.y + r.height) / 8; y++) for (let x = r.x / 8; x < (r.x + r.width) / 8; x++) { assert.equal(back[y * cols + x], 0); back[y * cols + x] = 1; } assert.deepEqual(back, on);
 });
 
+test('a room given by its corners fills every square it touches, and little more', () => {
+  const cols = 20, rows = 14, on = new Uint8Array(cols * rows); markHull(on, cols, rows, [[80, 8], [80, 60], [150, 44], [10, 44], [80, 88], [76, 50]]); const at = (x, y) => on[Math.floor(y / 8) * cols + Math.floor(x / 8)];
+  for (const [x, y] of [[80, 9], [80, 87], [11, 44], [149, 44], [60, 30], [110, 66]]) assert.ok(at(x, y), `${x},${y}`); for (const [x, y] of [[10, 10], [150, 10], [12, 84], [148, 84], [80, 100]]) assert.ok(!at(x, y), `${x},${y}`); const none = new Uint8Array(cols * rows); markHull(none, cols, rows, [[1, 1], [5, 5]]); markHull(none, cols, rows, [[NaN, 1], [5, 5], [9, 1]]); assert.ok(!none.includes(1));
+});
 test('pixels from the graphics card, bottom row first, land in the right squares', async () => {
   const { squaresOf } = await import('../src/renderer/ui/outline.js'); const w = 32, h = 16, px = new Uint8Array(w * h * 4); const dot = (x, y) => { px[(y * w + x) * 4 + 3] = 255; };
   dot(2, 14); dot(30, 0); assert.deepEqual([...squaresOf(px, w, h, 8, 4, 2)], [1, 0, 0, 0, 0, 0, 0, 1]);

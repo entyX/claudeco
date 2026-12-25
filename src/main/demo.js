@@ -15,14 +15,23 @@ export class Demo {
   job(agent, t, text, said, file) { const o = { project: this.world.agents[agent].project, agent }, was = this.world.agents[agent].task; const go = (e, at) => this.fire({ t: at, ...o, ...e }, true); go({ kind: 'prompt', from: 'you', text }, t); go({ kind: 'tool', id: `j${t}`, tool: 'Edit', verb: 'edit', label: `editing ${file}`, file: `/demo/${file}`, place: 'desk', lines: [['del', 'old'], ['add', 'new'], ['add', 'newer']] }, t + 6e4); go({ kind: 'result', id: `j${t}`, ok: true, lines: [], tally: null }, t + 7e4); go({ kind: 'say', text: said, full: said }, t + 3e5); go({ kind: 'rest' }, t + 3e5); go({ kind: 'prompt', from: 'you', text: was }, t + 4e5); }
   use(agent, used, ago = 0, old) { this.fire({ t: Date.now() - ago, kind: 'context', project: this.world.agents[agent].project, agent, used, model: 'claude-opus-5-6' }, old); }
   /** Stands in for a real captain: answers a message after a moment, asks for an OK, and compacts. */
-  say(id, text, tell) {
-    const a = id && this.world.agents[id] ? id : 'a', p = this.world.agents[a].project; const st = (state, more) => tell({ id: a, state, ask: null, ...more });
+  say(id, text, tell, cwd) {
+    if (id === null) return this.#fresh(text, tell, cwd); const a = id && this.world.agents[id] ? id : 'a', p = this.world.agents[a].project; const st = (state, more) => tell({ id: a, state, ask: null, ...more });
     if (text === '/compact') { st('compacting'); setTimeout(() => { this.fire({ t: Date.now(), kind: 'compact', project: p, agent: a, trigger: 'manual', pre: 2.4e5, post: 2.2e4 }); st('idle', { compacted: true }); }, 9000); return a; }
     // Written while the last message is still being worked on: read at the next step.
     if (this.then) { setTimeout(() => this.fire({ t: Date.now(), kind: 'aside', project: p, agent: a, text }), 1500); return a; }
     this.fire({ t: Date.now(), kind: 'prompt', from: 'you', project: p, agent: a, text }); st('busy'); this.then = () => { st('busy'); setTimeout(() => { this.fire({ t: Date.now(), kind: 'say', project: p, agent: a, text: 'Done! The pink sprinkles are in the order form now. People can pick them for any cake.' }); this.fire({ t: Date.now(), kind: 'rest', project: p, agent: a }); this.fire({ t: 0, kind: 'status', project: p, agent: a, status: 'idle' }); st('idle'); }, 1800); };
-    this.fire({ t: 0, kind: 'status', project: p, agent: a, status: 'busy' }); this.act(a, 'edit', 'editing order-form.tsx', { file: '/demo/order-form.tsx', lines: [['add', '<Sprinkles colour="pink" />']] }); setTimeout(() => st('busy', { ask: { key: 'k', what: 'The captain wants to run a command', detail: 'npm run bake -- --sprinkles pink', always: true } }), 1500); return a;
+    this.fire({ t: 0, kind: 'status', project: p, agent: a, status: 'busy' }); this.act(a, 'edit', 'editing order-form.tsx', { file: '/demo/order-form.tsx', lines: [['add', '<Sprinkles colour="pink" />']] }); setTimeout(() => st('busy', { ask: { key: 'k', what: 'The king wants to run a command', detail: 'npm run bake -- --sprinkles pink', always: true } }), 1500); return a;
   }
+  /** A new chat: someone comes in, does the job and says so. */
+  #fresh(text, tell, cwd) {
+    const project = Object.values(this.world.rooms).find((r) => r.path === cwd)?.id || 'p1', agent = `new${++this.n}`, go = (e, t = Date.now()) => this.fire({ t, project, agent, ...e }), st = (state) => tell({ id: agent, state, ask: null });
+    go({ kind: 'join', role: 'leader', title: text.slice(0, 40) }, 0); go({ kind: 'prompt', from: 'you', text }); go({ kind: 'status', status: 'busy' }, 0); st('busy');
+    setTimeout(() => { go({ kind: 'say', text: 'All set! I had a look around and it’s ready for you.' }); go({ kind: 'rest' }); go({ kind: 'status', status: 'idle' }, 0); st('idle'); }, 6000); return agent;
+  }
+  /** The step it was on ends early, so the message waiting for it is read now. */
+  nudge() { this.then?.(); this.then = null; return true; }
+  chats(project) { const p = this.world.rooms[project]?.name; return p ? [['old1', `${p}: opening page`, 5], ['old2', 'Spelling on the front page', 27]].map(([id, title, h]) => ({ id, title, at: Date.now() - h * 36e5 })) : []; }
   answer() { this.then?.(); this.then = null; return true; }
   fire(e, old) { if (old) e.old = true; this.log.push(e); const more = applyEvent(this.world, e); if (!old) this.send([e, ...more]); }
   act(agent, verb, label, o = {}, old) { const project = this.world.agents[agent].project; const id = `t${++this.n}`; this.fire({ t: Date.now(), kind: 'tool', project, agent, id, tool: { edit: 'Edit', write: 'Write', read: 'Read', web: 'WebSearch' }[verb] || 'Bash', verb, label, place: 'desk', lines: [], ...o }, old); if (!o.hang) this.fire({ t: Date.now(), kind: 'result', project, agent, id, ok: !o.fail, lines: o.out || [] }, old); }

@@ -15,7 +15,7 @@ export function makePocket({ BrowserWindow, screen, ipcMain, main, here, root, o
   function build() {
     if (alive()) return loaded;
     star = new BrowserWindow({ ...around(at || { x: 0, y: 0 }), transparent: true, frame: false, hasShadow: false, resizable: false, fullscreenable: false, maximizable: false, minimizable: false, skipTaskbar: true, show: false, ...windowStyle(), title: 'Claude Office', backgroundColor: '#00000000', acceptFirstMouse: true, webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
-    firm = false; if (!cutsShape()) star.setIgnoreMouseEvents(true, { forward: !asksPointer() }); if (asksPointer()) followPointer({ win: star, screen, solid: () => firm }); star.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true }); stack(layer());
+    firm = false; if (!cutsShape()) star.setIgnoreMouseEvents(true, { forward: !asksPointer() }); if (asksPointer()) followPointer({ win: star, screen, solid: () => firm }); star.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: layer() === 'float', skipTransformProcessType: true }); stack(layer());
     star.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); star.webContents.on('will-navigate', (e) => e.preventDefault());
     star.on('close', (e) => { if (!quitting()) e.preventDefault(); }); star.webContents.on('render-process-gone', () => undo());
     loaded = star.loadFile(path.join(root, 'dist', 'pocket.html')); return loaded;

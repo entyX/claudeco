@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLine, cleanPrompt } from '../src/core/transcript.js';
+import { CARRY_ON, parseLine, cleanPrompt } from '../src/core/transcript.js';
 import { describeTool, shellCommands, gerund } from '../src/core/describe.js';
 import { redact } from '../src/core/redact.js';
 
@@ -20,6 +20,7 @@ test('a typed prompt is an event; harness text is not', () => {
   assert.deepEqual(kinds(L({ type: 'user', isCompactSummary: true, message: { content: 'summary' } })), []);
   assert.deepEqual(kinds(L({ type: 'user', message: { content: '[Request interrupted by user]' } })), ['rest']);
 });
+test('what the office adds to have a message read now isn’t shown as something you wrote', () => { assert.deepEqual(kinds(L({ type: 'user', origin: { kind: 'human' }, message: { content: CARRY_ON } })), ['wake']); });
 test('helpers are briefed by the leader', () => {
   assert.equal(parseLine(L({ type: 'user', message: { content: 'go' } }), { ...ctx, helper: true })[0].from, 'leader');
 });

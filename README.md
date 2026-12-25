@@ -1,6 +1,6 @@
 # Claude Office
 
-A small 3D office that floats on your desktop and shows what your Claude Code chats are really doing. Every Claude you see is a real chat or helper. The one with the crown runs the chat.
+A small 3D office that floats on your desktop and shows what your Claude Code chats are really doing. Every Claude you see is a real chat or helper. Each chat you have open is run by a king, with a crown. Two chats, two kings.
 
 ![Three offices joined into one building, with Claudes working at their desks](docs/pictures/office.png)
 
@@ -86,15 +86,16 @@ Click any Claude to see what it's working on. Click its computer to watch it wor
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Hide or show the office | Control Option H | Windows Alt H | Super Alt H |
-| Float above windows, or not | Control Option O | Windows Alt O | Super Alt O |
+| Keep it on top, or not | Control Option O | Windows Alt O | Super Alt O |
 | Bring it to the front | Click it in the Dock | | |
 | Menu | Menu bar, top right | Tray, by the clock | Tray, if your desktop has one |
 | Quit | From the menu, or right-click it in the Dock | From the menu or Settings | From the menu or Settings |
 
-- **Buttons in the floor.** Left: other offices, team and furniture. Corner: message the captain. Right: resize, turn the room and settings.
+- **Buttons in the floor.** Left: other offices, team and furniture. Corner: message a king. Right: resize, turn the room and settings.
 - **Move the office** by dragging its floor. Clicks beside the office go to whatever is behind it.
 - **Move furniture** by dragging it. Drag the ring around a piece to turn it. Drop it on the trash can to remove it.
 - **Open another project** by pointing just outside the left or right side of the room and clicking the triangle.
+- **Opening and closing** play a short show, where the star brings everything out and takes it back in. Turn it off in Settings.
 - **Pack it away** by clicking the door. A little star swallows the office and stays on your screen. Click the star to chat, or double-click it to bring the office back.
 
 <img src="docs/pictures/chat.png" width="560" alt="The chat drawer open under the office">
@@ -104,7 +105,7 @@ Click any Claude to see what it's working on. Click its computer to watch it wor
 | In the room | What it's for |
 | --- | --- |
 | Desks | Claudes on a task. More desks come up through the floor as helpers arrive |
-| Lounge | Open chats that are waiting for you |
+| Lounge | Open chats that are waiting for you, visitors, and anyone who just finished |
 | GitHub servers and mailbox | What went to git, the web and connected apps |
 | Usage board | Your plan limits, and tokens written today |
 | Trash can | How full the chat is. Click it to compact |
@@ -116,15 +117,32 @@ Click any Claude to see what it's working on. Click its computer to watch it wor
 | Security camera | Replay the day |
 | Lit signs | Time, date and battery |
 
+In December there's also a Christmas tree, with presents that Claudes open in their free time. Click it to have one opened now. If you remove it, it stays away until next year.
+
 The furniture catalog has more, in several versions. It also has six themes: Cozy, Game studio, Video studio, Corporate, Greenhouse and Candy shop.
 
 <img src="docs/pictures/game.png" width="380" alt="The Game studio theme"> <img src="docs/pictures/candy.png" width="380" alt="The Candy shop theme">
 
-### Messaging the captain
+### Your Claudes
+
+The team button shows everyone who is here, and everyone who has worked for you.
+
+- **Kings.** Every chat gets its own. When a chat closes, its king stays for a while and then leaves. "Earlier kings" on the team board brings one back, with everything it remembers.
+- **Your crew.** Anyone who has helped is kept on the list, with the name and look you gave them. When a chat needs the same kind of helper again, the same person comes back.
+- **Hired helpers.** People you hire get a role and skills that your real chats can use. Kings are told to pick them first when a job fits. Claude makes that choice, so now and then it may still pick someone else.
+- **Visitors.** Ask anyone in just to have them around, or give them a task yourself. A task starts a real chat that they run.
+
+How long people stay when they're finished, from 0 to 5 minutes, is in Settings.
+
+### Messaging
+
+Pick who you're writing to at the top of the chat. A message to a helper goes to their king, who passes it on.
+
+Claude reads messages between steps, so during a long step yours has to wait. "Read it now" stops that step, shows Claude your message, and has it carry on.
 
 The chat runs your own Claude Code on the same chat, with your settings, skills and permissions. It asks before anything Claude Code would ask about. To skip that, turn on "Work without asking me" in Settings, which uses Claude Code's own auto mode: it checks each step for safety itself and only asks when it can't decide. Messages count toward your Claude usage like any others.
 
-Only one app can write to a chat at a time. If a chat is open in VS Code or a terminal, the office copies your message so you can paste it there.
+Only one app can write to a chat at a time. If a chat is open in VS Code or a terminal, its Claude can't see what you write in the office. You can choose "Answer me here", which continues in a copy of the chat that knows everything said so far, or take the message to the other app yourself.
 
 ### Spotify
 

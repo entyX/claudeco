@@ -1,6 +1,6 @@
 // One room. x runs along one wall, z along the other. Furniture can be moved, added and removed, so each room has its own live Plan.
 import { makeGrid } from './path.js';
-import { KINDS, groupOf } from './catalog.js';
+import { KINDS, groupOf, inSeason, calendar } from './catalog.js';
 export const W = 12, D = 10, WALL = 3;
 /** How wide the room's name sign is. It stands on top of the middle of walls w and e. */
 export const SIGN = 4.65;
@@ -11,7 +11,7 @@ export const HOME = {
   lead: { x: 6.4, z: 2.4, r: 0 }, d1: { x: 7.25, z: 5.3, r: 0 }, d2: { x: 4.95, z: 6.35, r: 2 }, d3: { x: 4.95, z: 5.3, r: 0 }, d4: { x: 7.25, z: 6.35, r: 2 }, d5: { x: 9.5, z: 5.3, r: 0 }, d6: { x: 9.5, z: 6.35, r: 2 },
   couch: { x: 0.72, z: 7.42, r: 1 }, bag1: { x: 2.75, z: 8.6, r: 0 }, bag2: { x: 4.25, z: 9.1, r: 0 }, rug: { x: 2.08, z: 7.75, r: 0 }, board: { x: 2.3, z: 1.9, r: 0 }, servers: { x: 10.45, z: 0.62, r: 0 }, mail: { x: 11.3, z: 3.3, r: 0 }, bin: { x: 8.5, z: 2.45, r: 0 }, tv: { x: 0.4, z: 0, r: 0 },
   cabinet: { x: 4.36, z: 0.52, r: 0 }, bookshelf: { x: 8.42, z: 0.42, r: 0 }, camera: { x: 2.6, z: 0, r: 0 }, records: { x: 11.3, z: 4.75, r: 1 },
-  reports: { x: 4.4, z: 2.65, r: 0 }, deskbell: { x: 7.3, z: 8.45, r: 0 }, led: { x: 0.4, z: 0, r: 0 }, gauge: { x: -1.85, z: 0, r: 0 },
+  reports: { x: 4.4, z: 2.65, r: 0 }, deskbell: { x: 7.3, z: 8.45, r: 0 }, led: { x: 0.4, z: 0, r: 0 }, gauge: { x: -1.85, z: 0, r: 0 }, tree: { x: 2.75, z: 5.0, r: 0 },
 };
 /** Helper desks, in the order they come up through the floor. After these, people use a laptop. */
 export const SPARE = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'];
@@ -38,11 +38,13 @@ const quarter = (r) => ((Math.round(r) % 4) + 4) % 4, good = (v) => Array.isArra
 
 export class Plan {
   /** @param saved {{[id]: [x, z, r, kind?] | 0}} what the person has moved or added; 0 for what they removed */
-  constructor(saved) { this.v = 0; this.idle = {}; this.chairs = new Map(); this.desks = ['lead', ...SPARE].map((id) => this.#seat(id, id, 'desk')); this.lounge = []; this.spots = { git: [{}, {}], mail: [{}, {}], reports: [{}, {}], bell: [{}, {}] }; this.places = {}; this.reset(saved); }
+  constructor(saved) { this.v = 0; this.idle = {}; this.chairs = new Map(); this.desks = ['lead', ...SPARE].map((id) => this.#seat(id, id, 'desk')); this.lounge = []; this.spots = { git: [{}, {}], mail: [{}, {}], reports: [{}, {}], bell: [{}, {}], tree: [{}, {}] }; this.places = {}; this.reset(saved); }
   #seat(id, item, type, soft) { let s = this.chairs.get(id); if (!s) this.chairs.set(id, s = { id, item, type, soft, x: 0, z: 0, rot: 0 }); return s; }
   reset(saved) {
-    this.out = new Set([...(this.out || [])]); this.out.add('lead'); this.want = {}; this.gone = new Set(); this.items = {}; const start = structuredClone(HOME);
+    this.out = new Set([...(this.out || [])]); this.out.add('lead'); this.want = {}; this.gone = new Set(); this.items = {}; this.kept = {}; const start = structuredClone(HOME); for (const id in start) if (!inSeason(kindOf(id))) delete start[id];
     for (const [id, v] of Object.entries(saved || {})) {
+      // What was done to a seasonal piece is kept for when it's back. Taking it away counts for that year only.
+      const K = KINDS[kindOf(id)]; if (K?.month !== undefined) { if (!inSeason(kindOf(id))) { this.kept[id] = v; continue; } if (v === -calendar.now().getFullYear()) { this.gone.add(id); delete start[id]; continue; } }
       if (v === 0 && HOME[id] && !KINDS[kindOf(id)].fixed) { this.gone.add(id); delete start[id]; continue; } if (!good(v)) continue; const kind = kindOf(id); if (!HOME[id] && !(KINDS[kind] && !KINDS[kind].fixed && /^[a-z]+-\d+$/.test(id))) continue;
       this.want[id] = { x: v[0], z: v[1], r: quarter(v[2]) }; start[id] ||= this.want[id];
     }
@@ -53,7 +55,7 @@ export class Plan {
     for (const id of order) { const o = this.fit(id, this.want[id] || start[id]); if (!o) { if (HOME[id]) this.gone.add(id); delete this.want[id]; continue; } this.items[id] = o; this.down.add(id); } this.down = null;
     for (const id of this.out) if (SPARE.includes(id)) this.items[id] = this.fit(id, this.want[id] || HOME[id]) || HOME[id]; this.rebuild();
   }
-  saved() { return { ...Object.fromEntries([...this.gone].map((id) => [id, 0])), ...Object.fromEntries(Object.entries(this.want).filter(([id]) => this.items[id]).map(([id, o]) => [id, [+o.x.toFixed(2), +o.z.toFixed(2), o.r]])) }; }
+  saved() { return { ...this.kept, ...Object.fromEntries([...this.gone].map((id) => [id, KINDS[kindOf(id)].month === undefined ? 0 : -calendar.now().getFullYear()])), ...Object.fromEntries(Object.entries(this.want).filter(([id]) => this.items[id]).map(([id, o]) => [id, [+o.x.toFixed(2), +o.z.toFixed(2), o.r]])) }; }
   has(id) { return this.down ? this.down.has(id) : !!this.items[id] && (!SPARE.includes(id) || this.out.has(id)); }
   #ok(id, o, others) { const b = boxOf(id, o, 'room'); if (b[0] < 0.08 || b[1] < 0.08 || b[2] > W - 0.05 || b[3] > D - 0.05) return false; return flat(id) || (KEEP.every((k) => apart(b, k)) && others.every((k) => apart(b, k))); }
   /** The closest clear spot to where someone wants to put a thing, or null when there is none. */
@@ -76,7 +78,7 @@ export class Plan {
   count(kind) { return Object.keys(this.items).filter((id) => kindOf(id) === kind).length; }
   /** Adds one: seats by the lounge, other pieces along the open side where they hide the least, wall pieces on a wall you can see. @returns its id, or null when there is no space */
   add(kind, walls = [0, 1, 2, 3]) {
-    const K = KINDS[kind]; if (!K || K.fixed || this.count(kind) >= K.max) return null; const old = groupOf(kind).one ? Object.keys(this.items).find((id) => KINDS[kindOf(id)].group === K.group) : null, was = old && this.items[old]; if (old) delete this.items[old];
+    const K = KINDS[kind]; if (!K || K.fixed || !inSeason(kind) || this.count(kind) >= K.max) return null; const old = groupOf(kind).one ? Object.keys(this.items).find((id) => KINDS[kindOf(id)].group === K.group) : null, was = old && this.items[old]; if (old) delete this.items[old];
     let id = Object.keys(HOME).find((k) => this.gone.has(k) && kindOf(k) === kind); if (!id) { let n = 1; while (this.items[`${kind}-${n}`]) n++; id = `${kind}-${n}`; }
     const order = [...walls, ...[0, 1, 2, 3].filter((r) => !walls.includes(r))], back = was && !K.wall && !KINDS[kindOf(old)].wall ? was : null; const o = K.wall ? this.#hang(id, { x: 0, r: order[0] }, order, true) || this.#hang(id, { x: 0, r: order[0] }, order) : this.#roomFor(id, back || (HOME[id] && this.gone.has(id) ? HOME[id] : { ...(K.group === 'seats' ? { x: 3.4, z: 7.4 } : K.flat ? { x: 6.2, z: 4.3 } : { x: 11.2, z: 5.6 }), r: 0 }));
     if (!o) { if (old) this.items[old] = was; return null; } if (old) this.#forget(old); this.gone.delete(id); this.items[id] = o; this.want[id] = { ...o }; this.rebuild(); return id;
@@ -98,12 +100,12 @@ export class Plan {
     // One seat of everything first, so two people don't have to share a couch while there is a beanbag free.
     const rows = []; for (const id in I) { const K = KINDS[kindOf(id)]; K.seats?.forEach(([lx, lz], n) => { const a = angleOf(id, I[id].r); (rows[n] ||= []).push(set(this.#seat(`${id}:${n}`, id, 'rest', K.soft), put(I[id], a, lx, lz), a)); }); } this.lounge = rows.flat();
     this.grid = makeGrid(Object.keys(I).filter((id) => this.has(id) && !hangs(id)).map((id) => boxOf(id, I[id], 'solid')).filter(Boolean));
-    for (const g of ['git', 'mail', 'reports', 'bell']) {
+    for (const g of ['git', 'mail', 'reports', 'bell', 'tree']) {
       const id = this.first(g); if (!id) { this.places[g] = null; continue; } this.places[g] = this.spots[g]; const o = I[id], K = KINDS[kindOf(id)];
       if (K.spots) { const a = angleOf(id, o.r); this.spots[g].forEach((p, i) => set(p, put(o, a, ...K.spots[i]), a + N)); continue; }
       const at = K.wall ? offWall(o.r, o.x, 0) : o, ring = K.wall ? [[0, 0.85], [0.8, 0.95], [-0.8, 0.95]].map(([u, d]) => offWall(o.r, o.x + u, d)) : [[-0.8, 0.7], [0, 1.05], [0.8, 0.7], [-1.05, 0], [1.05, 0], [-0.8, -0.7], [0, -1.05], [0.8, -0.7]].map(([x, z]) => ({ x: at.x + x, z: at.z + z })); const open = ring.filter((p) => this.grid.isFree(p.x, p.z)); this.spots[g].forEach((p, i) => { const q = open[i] || ring[i]; set(p, q, Math.atan2(at.x - q.x, at.z - q.z)); });
     }
-    const near = [...this.desks.filter((s) => this.out.has(s.id)), ...this.lounge, ...(this.places.git || []), ...(this.places.mail || []), ...(this.places.reports || []), ...(this.places.bell || []), DOOR]; this.floor = [];
+    const near = [...this.desks.filter((s) => this.out.has(s.id)), ...this.lounge, ...(this.places.git || []), ...(this.places.mail || []), ...(this.places.reports || []), ...(this.places.bell || []), ...(this.places.tree || []), DOOR]; this.floor = [];
     for (let z = D - 1.3; z > 0.7; z -= 1) for (let x = 1.6; x < W - 0.8; x += 1) if (this.grid.isFree(x, z) && !near.some((s) => Math.hypot(s.x - x, s.z - z) < 1) && !KEEP.some(([a, b, c, d]) => x > a && x < c && z > b && z < d)) this.floor.push(Object.assign(this.#seat(`floor${x.toFixed(1)},${z.toFixed(1)}`, null, 'lap', 'floor'), { x, z, rot: Math.PI / 4 }));
     // Leave a gap between people for as long as there is room to.
     const odd = (s) => Math.round(s.x + s.z) % 2; this.floor.sort((p, q) => odd(p) - odd(q));

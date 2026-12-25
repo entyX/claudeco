@@ -20,6 +20,17 @@ export function mark(on, cols, rows, r, pad = 0, size = CELL) {
   const x0 = Math.max(0, Math.floor((r.left - pad) / size)), x1 = Math.min(cols, Math.ceil((r.right + pad) / size)), y0 = Math.max(0, Math.floor((r.top - pad) / size)), y1 = Math.min(rows, Math.ceil((r.bottom + pad) / size));
   for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) on[y * cols + x] = 1;
 }
+/** Marks every square inside or touching the smallest shape without dents that holds all of `pts`. */
+export function markHull(on, cols, rows, pts, size = CELL) {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]), turn = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); const half = (list) => { const h = []; for (const q of list) { while (h.length > 1 && turn(h.at(-2), h.at(-1), q) <= 0) h.pop(); h.push(q); } return h.slice(0, -1); };
+  const hull = [...half(p), ...half([...p].reverse())]; if (hull.length < 3 || hull.some((q) => !Number.isFinite(q[0] + q[1]))) return;
+  for (let y = 0; y < rows; y++) {
+    // How far the shape reaches sideways anywhere within this row.
+    const top = y * size, low = top + size; let a = Infinity, b = -Infinity; const add = (x) => { a = Math.min(a, x); b = Math.max(b, x); };
+    hull.forEach((q, i) => { const n = hull[(i + 1) % hull.length]; if (q[1] >= top && q[1] <= low) add(q[0]); for (const l of [top, low]) if ((q[1] - l) * (n[1] - l) < 0) add(q[0] + (n[0] - q[0]) * (l - q[1]) / (n[1] - q[1])); });
+    if (a <= b) mark(on, cols, rows, { left: a, right: b, top: top + 1, bottom: low - 1 }, 0, size);
+  }
+}
 /** Which squares show anything, from raw pixels as the graphics card gives them: bottom row first. `k` is how many pixels a square is wide. */
 export function squaresOf(px, w, h, k, cols, rows) {
   const on = new Uint8Array(cols * rows);
@@ -27,7 +38,7 @@ export function squaresOf(px, w, h, k, cols, rows) {
   return on;
 }
 
-/** @param o {{canvas:HTMLCanvasElement, layers:HTMLElement[], whole:()=>boolean, scene:()=>boolean, send:(rects:object[])=>void}} `whole` keeps the full window, `scene` says whether the office itself shows */
+/** @param o {{canvas:HTMLCanvasElement, layers:HTMLElement[], whole:()=>boolean, scene:()=>boolean, rooms:()=>number[][][], send:(rects:object[])=>void}} `whole` keeps the full window, `scene` says whether the office itself shows, `rooms` gives the corners of each room on screen */
 export function makeOutline(o) {
   const small = document.createElement('canvas'), g = small.getContext('2d', { willReadFrequently: true }); let seen = null, last = '', at = -1e9, soon = 0, direct = false, bytes = null;
   const send = (rects) => { const sig = JSON.stringify(rects); if (sig !== last) { last = sig; o.send(rects); } };
@@ -57,7 +68,9 @@ export function makeOutline(o) {
       }
     }
     // With nothing to go by, the whole window stays rather than cutting the office off.
-    if (o.scene() && seen?.length !== n) return send([]); const on = o.scene() ? seen.slice() : new Uint8Array(n); for (const l of o.layers) for (const c of l.children) panels(on, cols, rows, c, true);
+    if (o.scene() && seen?.length !== n) return send([]); const on = o.scene() ? seen.slice() : new Uint8Array(n);
+    // The rooms themselves are always part of it. With some graphics drivers the picture comes back with pieces missing.
+    if (o.scene()) for (const pts of o.rooms()) markHull(on, cols, rows, pts); for (const l of o.layers) for (const c of l.children) panels(on, cols, rows, c, true);
     const rects = rectsOf(on, cols, rows); send(rects.length ? rects : [{ x: 0, y: 0, width: 1, height: 1 }]);
   }
   // A new panel shows at once instead of at the next look. A new window size starts from the whole window.

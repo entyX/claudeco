@@ -23,6 +23,8 @@ export function cleanPrompt(raw) {
     .replace(/<\/?pasted_content[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/** What the office says when the person wants a waiting message read now. It isn't something they wrote. */
+export const CARRY_ON = 'I stopped that step so you would see my message. Take it into account, then carry on with what you were doing.';
 const OWN = /^\/(compact|clear|context|usage|cost|model|config|status|effort|fast|rename|autocompact)\b/;
 
 function toolLines(name, input) {
@@ -46,7 +48,7 @@ export function parseLine(line, ctx) {
   if (d.type === 'last-prompt' && d.lastPrompt) { const text = cleanPrompt(d.lastPrompt); return text ? [ev('task', { text: clip(redact(text), 400) })] : []; }
   if (d.type === 'system' && d.subtype === 'compact_boundary') { const m = d.compactMetadata || {}; return [ev('compact', { trigger: m.trigger === 'auto' ? 'auto' : 'manual', pre: +m.preTokens || 0, post: +m.postTokens || 0 })]; }
   // Something the person wrote while Claude was working. Claude reads it at its next step, inside the same turn.
-  if (d.type === 'attachment' && d.attachment?.type === 'queued_command') { const q = d.attachment; if (q.commandMode !== 'prompt' || (q.origin?.kind && q.origin.kind !== 'human') || d.isMeta || ctx.helper) return []; const text = cleanPrompt(textOf(q.prompt)); return text && !OWN.test(text) ? [ev('aside', { text: clip(redact(text), 400) })] : []; }
+  if (d.type === 'attachment' && d.attachment?.type === 'queued_command') { const q = d.attachment; if (q.commandMode !== 'prompt' || (q.origin?.kind && q.origin.kind !== 'human') || d.isMeta || ctx.helper) return []; const text = cleanPrompt(textOf(q.prompt)); return text && text !== CARRY_ON && !OWN.test(text) ? [ev('aside', { text: clip(redact(text), 400) })] : []; }
   const msg = d.message;
   if (!msg || typeof msg !== 'object' || (d.type !== 'user' && d.type !== 'assistant')) return [];
   const blocks = Array.isArray(msg.content) ? msg.content.filter((b) => b && typeof b === 'object') : [];
@@ -66,7 +68,7 @@ export function parseLine(line, ctx) {
     if (d.isMeta && !(ctx.helper && d.origin?.kind === 'coordinator')) return [];
     const text = cleanPrompt(raw);
     // Commands Claude Code runs by itself are not a task for anyone.
-    if (OWN.test(text)) return [];
+    if (OWN.test(text)) return []; if (text === CARRY_ON) return [ev('wake', {})];
     if (!text) return d.origin?.kind === 'task-notification' ? [ev('wake', {})] : [];
     return [ev('prompt', { text: clip(redact(text), 400), from: ctx.helper ? 'leader' : 'you' })];
   }

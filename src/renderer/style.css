@@ -162,3 +162,10 @@ body.solo #ui { opacity: 1; visibility: visible; transition: none; isolation: is
 /* The old look is painted over from left to right */
 .repaint { position: fixed; left: 0; top: 0; pointer-events: none; mask: linear-gradient(100deg, transparent 45%, #000 55%) 0 0 / 250% 100%; animation: repaint .8s cubic-bezier(.45, .05, .3, 1) forwards; } @keyframes repaint { from { mask-position: 100% 0; } to { mask-position: 0% 0; } }
 .field.slide > span { display: flex; align-items: center; gap: 9px; width: 158px; flex: none; } .field.slide input { flex: 1; min-width: 0; accent-color: var(--pine2); cursor: pointer; } .field.slide output { width: 40px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---------- longer speech, waiting messages, the crew ---------- */
+.tag .say { display: block; max-width: 270px; max-height: 8.2em; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; } .tag .say::-webkit-scrollbar { display: none; }
+/* The page lets clicks through the tags, except a bubble with more to read. */
+.tag .say.long { pointer-events: auto; cursor: pointer; --up: #000; --down: #000; mask-image: linear-gradient(var(--up), #000 22px, #000 calc(100% - 24px), var(--down)); } .tag .say.above { --up: rgb(0 0 0 / .12); } .tag .say.below { --down: rgb(0 0 0 / .12); }
+.msg.note.wait { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; } .msg.note.wait span { min-width: 0; } .msg.note.wait button { padding: 4px 11px 5px; border-radius: 9px; background: var(--pine); color: #fff; font-weight: 600; flex: none; }
+.rm.wide1 { width: 32px; height: 32px; border-radius: 9px; } .rm.wide1 svg { width: 17px; } .paper h3 + .hint.first { margin-top: -2px; }

@@ -6,8 +6,10 @@ const HERE = process.platform;
 export const shortcuts = (on = HERE) => (on === 'darwin' ? { layer: 'Control+Alt+O', hide: 'Control+Alt+H' } : { layer: 'Super+Alt+O', hide: 'Super+Alt+H' });
 /** What kind of window floats without a place in the taskbar. */
 export const windowStyle = (on = HERE) => (on === 'darwin' ? { type: 'panel' } : on === 'win32' ? { type: 'toolbar', roundedCorners: false } : {});
+/** Where the office can sit: over everything, among the other windows, or (only macOS can) behind them all. */
+export const layers = (on = HERE) => (on === 'darwin' ? ['float', 'normal', 'desktop'] : ['float', 'desktop']);
 /** macOS can keep a window one step below the ordinary ones. Elsewhere it becomes an ordinary window that others can cover. */
-export function stackWindow(win, mode, on = HERE) { if (mode === 'float') win.setAlwaysOnTop(true, 'floating'); else if (on === 'darwin') win.setAlwaysOnTop(true, 'normal', -1); else win.setAlwaysOnTop(false); }
+export function stackWindow(win, mode, on = HERE) { if (mode === 'normal') win.setAlwaysOnTop(false); else if (mode === 'float') win.setAlwaysOnTop(true, 'floating'); else if (on === 'darwin') win.setAlwaysOnTop(true, 'normal', -1); else win.setAlwaysOnTop(false); }
 const wayland = (env) => env.XDG_SESSION_TYPE === 'wayland' || !!env.WAYLAND_DISPLAY;
 /** macOS tells a window about a pointer it lets through. Linux never does, and Windows stops doing so while some other apps are in front, so there the app asks where the pointer is instead. */
 export const asksPointer = (on = HERE, env = process.env) => on === 'win32' || (on === 'linux' && !wayland(env));

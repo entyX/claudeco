@@ -1,12 +1,15 @@
 {
   "name": "claude-office",
   "productName": "Claude Office",
-  "version": "1.0.0",
+  "version": "26.12.25",
   "engines": {
     "node": ">=22.12"
   },
   "description": "A cozy floating office that shows what your Claudes are doing.",
-  "repository": { "type": "git", "url": "git+https://github.com/entyX/claudeco.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/entyX/claudeco.git"
+  },
   "license": "MIT",
   "private": true,
   "type": "module",

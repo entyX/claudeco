@@ -13,7 +13,7 @@ const wobble = (t, size = 0.22) => (t < 0 || t > 1 ? 0 : Math.sin(t * 17) * Math
 export function makeStar(o) {
   const { api, stage, calm, set, play } = o; const vac = new Vacuum(stage);
   const fx = h('canvas', { class: 'starfx', hidden: true, 'aria-hidden': 'true' }); document.body.append(fx); const g = fx.getContext('2d');
-  let state = 'home', talking = false, turn = 0, run = null, waiting = [];
+  let rate = 1, state = 'home', talking = false, turn = 0, run = null, waiting = [];
 
   const busy = () => state === 'packing' || state === 'unpacking';
   // While the star is at work, clicks, keys and the wheel wait.
@@ -25,7 +25,7 @@ export function makeStar(o) {
   /** The next drawn frame. A window covered by others is not drawn at all, so a slow timer steps in and the star still finishes. */
   const next = (f) => { let ran = false; const go = (seen) => { if (ran) return; ran = true; cancelAnimationFrame(raf); clearTimeout(late); f(performance.now(), seen); }; const raf = requestAnimationFrame(() => go(true)), late = setTimeout(() => go(false), 400); };
   /** Runs a scene of `len` seconds. A slow frame counts for little, so nothing is skipped while someone can see it. */
-  const play1 = (len, step) => new Promise((done) => { let t = 0, last = null; const tick = (now, seen) => { t += last == null ? 0 : Math.min(seen ? 0.1 : 2, (now - last) / 1000); last = now; step(Math.min(t, len)); if (t < len) next(tick); else done(); }; step(0); next(tick); });
+  const play1 = (len, step) => new Promise((done) => { let t = 0, last = null; const tick = (now, seen) => { t += last == null ? 0 : Math.min(seen ? 0.25 : 2, (now - last) / 1000) * rate; last = now; step(Math.min(t, len)); if (t < len) next(tick); else done(); }; step(0); next(tick); });
   const frames = () => new Promise((r) => next(() => next(r)));
 
   /** Glides from one spot to another in a slow wave, leaning into the way it is going. */
@@ -121,6 +121,26 @@ export function makeStar(o) {
       if (door.room) stage.warp = leaving(door.room, ss((gone - gliding * 0.5) / 0.3) * (1 - ss((gone - gliding * 0.92) / 0.1)));
     });
   }
+  /** The part of the window that is on the screen. */
+  function visible() { const x = Math.max(0, (screen.availLeft || 0) - screenX), y = Math.max(0, (screen.availTop || 0) - screenY); return { x, y, w: Math.max(160, Math.min(innerWidth, (screen.availLeft || 0) + screen.availWidth - screenX) - x), h: Math.max(160, Math.min(innerHeight, (screen.availTop || 0) + screen.availHeight - screenY) - y) }; }
+  /** The app has just opened: the star pops up by itself, spits everything out, waves and leaves. */
+  async function arrive() {
+    state = 'unpacking'; let at = spot(visible()); turn = 0; o.setSolid(false); document.body.classList.add('away'); fx.hidden = false; const canvas = document.getElementById('stage');
+    try {
+      if (calm.matches) { canvas.style.opacity = 0; await frames(); await fade(at, true); return; }
+      vac.dir = 'out'; vac.time = 0; vac.spot = at; vac.door = null; stage.warp = vac; await frames(); stage.snap(); at = vac.spot = spot(visible()); rate = 1.2; // only now is it known where the rooms are
+      await play1(0.7, (t) => { const k = Math.min(1, t / 0.5), drop = 1 - ss(t / 0.45), w = wobble((t - 0.4) / 0.6, 0.2); turn = drop * 2.4; paint({ ...at, y: at.y - drop * 70, size: Math.max(0.01, back(k, 1.8)), sx: 1 + w, sy: 1 - w, wiggle: 1 + drop }); }); turn = 0; await spit(at);
+    } catch (e) { console.error('arrive:', e); } finally { rate = 1; canvas.style.opacity = ''; home(); }
+  }
+  /** The app is closing: everything goes back into the star, which waves and is gone. */
+  async function leave() {
+    if (state !== 'home') return; state = 'packing';
+    try {
+      o.setSolid(false); document.body.classList.add('away'); await o.clear(); stage.snap(); fx.hidden = false; turn = 0; const at = spot(visible()); if (calm.matches) { await fade(at, false); return paint(null); }
+      rate = 1.7; await swallow(null, at); rate = 1.25; play('meow');
+      await play1(0.95, (t) => { const up = ss(t * 5) * (1 - ss((t - 0.5) * 6)), k = ss((t - 0.55) / 0.4); turn = k * k * 5; paint({ ...at, y: at.y - k * 46, wave: up, hop: Math.sin(t * 11) * 4 * up, size: Math.max(0.01, 1 - k) }); }); paint(null);
+    } catch (e) { console.error('leave:', e); } finally { rate = 1; vac.time = 9; vac.dir = 'in'; stage.warp = vac; stage.frame(0, o.scene()); setTimeout(() => { if (state === 'packing') home(); }, 4000); }
+  }
   /** Just the door, held open. */
   const leaving = (room, open) => ({ render: (draw) => { const leaf = stage.rooms.get(room)?.leaf; if (!leaf) return draw(); const shut = leaf.rotation.y; leaf.rotation.y = shut + (-1.35 - shut) * open; stage.r.shadowMap.needsUpdate = true; draw(); leaf.rotation.y = shut; } });
 
@@ -141,7 +161,7 @@ export function makeStar(o) {
 
   const toggle = () => (state === 'home' ? pack() : unpack());
   return {
-    pack, unpack, toggle, talk, quiet, get talking() { return talking; },
+    pack, unpack, arrive, leave, toggle, talk, quiet, get talking() { return talking; },
     get state() { return state; },
     get busy() { return busy(); },
     /** True when there is nothing to draw. */

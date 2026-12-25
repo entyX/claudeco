@@ -1,14 +1,15 @@
-import { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, safeStorage, screen, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, Tray, clipboard, dialog, globalShortcut, ipcMain, nativeImage, powerMonitor, safeStorage, screen, session, shell } from 'electron';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../core/store.js';
 import { listSkills } from '../core/skills.js';
-import { listAgents, hire, update, ownFile } from '../core/staff.js';
+import { listAgents, hire, update, ownFile, refreshHires, teamNote } from '../core/staff.js';
+import { recentChats } from '../core/chats.js';
 import { ROLES, suggestSkills } from '../core/roles.js';
 import { listCommands } from '../core/commands.js';
 import { findClaude } from '../core/live-limits.js';
-import { shortcuts, windowStyle, stackWindow, asksPointer, cutsShape, followPointer, editorLink, relaunchArgs } from '../core/system.js';
+import { shortcuts, windowStyle, stackWindow, layers, asksPointer, cutsShape, followPointer, editorLink, relaunchArgs } from '../core/system.js';
 import { Demo, demoUsage } from './demo.js';
 import { Captain } from './captain.js';
 import { Spotify, REDIRECT } from './spotify.js';
@@ -47,11 +48,13 @@ const team = () => listAgents(HOME).map(({ file, ...a }) => a);
 const sendTeam = () => say('staff', team());
 
 function setLayer(mode) {
-  if (!['float', 'desktop'].includes(mode)) return; store.set('settings', 'layer', mode);
-  // One level under ordinary windows keeps it clickable, unlike the true wallpaper level.
-  stackWindow(win, mode);
-  win.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true }); say('layer', mode); pocket?.layer(mode); drawMenu();
+  if (!layers().includes(mode)) mode = mode === 'normal' ? 'desktop' : null; if (!mode) return; store.set('settings', 'layer', mode); if (mode !== 'float') store.set('settings', 'low', mode);
+  // An ordinary window stays on its own desktop. Otherwise the office comes along to every one, and shows over apps that fill the whole screen.
+  win.setVisibleOnAllWorkspaces(mode !== 'normal', { visibleOnFullScreen: mode === 'float', skipTransformProcessType: true }); restack(); say('layer', mode); drawMenu();
 }
+/** File pickers and questions open at the level of ordinary windows, so the office steps down while one is open instead of sitting on top of it. */
+let asking = 0; const restack = () => { if (!win || win.isDestroyed()) return; const mode = asking ? layers()[1] : store.data.settings.layer; stackWindow(win, mode); pocket?.layer(mode); };
+async function stepAside(open) { asking++; restack(); app.focus({ steal: true }); try { return await open(); } finally { asking--; restack(); } }
 function toggle(show) { if (pocket?.out) return pocket.toggle(show); show ??= !win.isVisible(); if (show) win.showInactive(); else win.hide(); drawMenu(); }
 /** Clicked in the Dock: the office comes out in front, even when it normally sits behind windows. It goes back to its own layer once something else is clicked. */
 function comeForward() {
@@ -74,12 +77,13 @@ function setDock(h) { clearInterval(watchDrawer); if (h > 0) watchDrawer = setIn
 function resizeTo(w, h) { const b = office(), a = screen.getDisplayMatching(b).workArea; w = Math.min(w, a.width); h = Math.min(h, a.height); place({ width: w, height: h, x: Math.min(Math.max(b.x + (b.width - w) / 2, a.x), a.x + a.width - w), y: Math.min(Math.max(b.y + b.height - h, a.y), a.y + a.height - h) }); }
 const SHAPE = 1080 / 840; const widest = () => { const a = screen.getDisplayMatching(win.getBounds()).workArea; return Math.floor(Math.min(a.width, a.height * SHAPE)); };
 function createWindow() {
-  win = new BrowserWindow({ ...goodBounds(store.data.settings.bounds), transparent: true, frame: false, hasShadow: false, resizable: false, fullscreenable: false, maximizable: false, minimizable: false, skipTaskbar: true, show: false, ...windowStyle(), ...(MAC ? {} : { icon: path.join(root, 'assets', 'icon.png') }), title: 'Claude Office', backgroundColor: '#00000000', acceptFirstMouse: true, webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
+  // On Wayland the window is sometimes reported as covered when it isn't, and the page would stop drawing. There it goes by whether the office is shown.
+  win = new BrowserWindow({ ...goodBounds(store.data.settings.bounds), transparent: true, frame: false, hasShadow: false, resizable: false, fullscreenable: false, maximizable: false, minimizable: false, skipTaskbar: true, show: false, ...windowStyle(), ...(MAC ? {} : { icon: path.join(root, 'assets', 'icon.png') }), title: 'Claude Office', backgroundColor: '#00000000', acceptFirstMouse: true, webPreferences: { backgroundThrottling: !CUT, preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
   isSolid = false; if (!CUT) win.setIgnoreMouseEvents(true, { forward: MAC }); if (asksPointer()) followPointer({ win, screen, solid: () => isSolid }); win.loadFile(path.join(root, 'dist', 'index.html'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.once('ready-to-show', () => { setLayer(store.data.settings.layer); win.showInactive(); drawMenu(); });
+  win.once('ready-to-show', () => { setLayer(store.data.settings.layer); if (!layers().includes(store.data.settings.layer)) setLayer('float'); win.showInactive(); drawMenu(); });
   let t; const keep = () => { clearTimeout(t); t = setTimeout(() => { if (!win.isDestroyed()) store.set('settings', 'bounds', office()); }, 400); }; win.on('move', keep); win.on('resize', keep);
-  win.on('hide', () => source.pace(true)); win.on('show', () => source.pace(false)); win.on('query-session-end', () => { quitting = true; }); win.on('close', (e) => { if (!quitting) { e.preventDefault(); toggle(false); } });
+  win.on('hide', () => { source.pace(true); if (CUT) win.webContents.setBackgroundThrottling(true); }); win.on('show', () => { source.pace(false); if (CUT) win.webContents.setBackgroundThrottling(false); }); win.on('query-session-end', () => { quitting = true; }); win.on('close', (e) => { if (!quitting) { e.preventDefault(); toggle(false); } });
   win.webContents.on('render-process-gone', (_e, d) => { console.error('window crashed:', d.reason); if (!quitting) setTimeout(() => win.reload(), 800); });
 }
 /** A plain black mark that macOS recolours for its menu bar, and a coloured picture everywhere else. */
@@ -91,8 +95,8 @@ function drawMenu() {
     ...(needs ? [{ label: needs === 1 ? 'A Claude needs you' : `${needs} Claudes need you`, click: cmd('needs') }, { type: 'separator' }] : []),
     { label: (pocket?.out ? pocket.visible : win.isVisible()) ? 'Hide office' : 'Show office', accelerator: KEYS.hide, registerAccelerator: false, click: () => toggle() },
     { label: pocket?.out ? 'Bring the office back' : 'Pack the office away', click: cmd('star') },
-    { label: 'Float above windows', type: 'radio', checked: s.layer === 'float', click: () => setLayer('float') }, { label: MAC ? 'Sit behind windows' : 'Let windows cover it', type: 'radio', checked: s.layer === 'desktop', click: () => setLayer('desktop') }, { type: 'separator' },
-    { label: 'Reset view', click: cmd('reset') }, { label: 'Put furniture back', click: cmd('tidy') }, { label: 'Usage', click: cmd('usage') }, { label: 'Message the captain', click: cmd('chat') }, { label: 'Settings…', click: cmd('settings') }, { label: 'Hire someone…', click: cmd('hire') }, { label: 'Replay today', click: cmd('replay') }, { label: 'Size', submenu: [['Small', 560, 460], ['Medium', 820, 660], ['Large', 1080, 840], ['Extra large', 1440, 1040]].map(([label, w, h]) => ({ label, click: () => resizeTo(w, h) })) }, { label: 'Sounds', type: 'checkbox', checked: s.sound, click: cmd('sound') },
+    ...layers().map((m) => ({ label: { float: 'Always on top', normal: 'Like any other window', desktop: MAC ? 'Behind every window' : 'Let windows cover it' }[m], type: 'radio', checked: s.layer === m, click: () => setLayer(m) })), { type: 'separator' },
+    { label: 'Reset view', click: cmd('reset') }, { label: 'Put furniture back', click: cmd('tidy') }, { label: 'Usage', click: cmd('usage') }, { label: 'Send a message', click: cmd('chat') }, { label: 'Settings…', click: cmd('settings') }, { label: 'Hire someone…', click: cmd('hire') }, { label: 'Replay today', click: cmd('replay') }, { label: 'Size', submenu: [['Small', 560, 460], ['Medium', 820, 660], ['Large', 1080, 840], ['Extra large', 1440, 1040]].map(([label, w, h]) => ({ label, click: () => resizeTo(w, h) })) }, { label: 'Sounds', type: 'checkbox', checked: s.sound, click: cmd('sound') },
     ...(process.platform === 'linux' ? [] : [{ label: 'Open at login', type: 'checkbox', enabled: app.isPackaged, checked: app.isPackaged && app.getLoginItemSettings().openAtLogin, click: (i) => { app.setLoginItemSettings({ openAtLogin: i.checked }); say('login', i.checked); } }]), { type: 'separator' }, { label: 'Quit Claude Office', ...(MAC ? { accelerator: 'Command+Q' } : {}), click: () => app.quit() },
   ]));
 }
@@ -101,50 +105,59 @@ function officeAt(p) { p = fs.realpathSync(p); if (!fs.statSync(p).isDirectory()
 const oldMusic = () => path.join(app.getPath('userData'), 'spotify'), hasOldMusic = () => !spotify.connected && fs.existsSync(oldMusic());
 function wire() {
   const handle = (name, fn) => ipcMain.handle(name, (e, ...a) => { if (!fromPage(e)) throw new Error('Not allowed'); return fn(...a); }); const tell = async (fn) => { try { return { ok: true, value: await fn() }; } catch (e) { return { ok: false, error: e.code === 'EEXIST' ? 'That name is already taken.' : e.message }; } };
-  handle('init', async () => { const skills = listSkills(HOME); const snapshot = await source.snapshot(); source.begin(); return { snapshot, staff: team(), skills, roles: ROLES.map(({ want, ...r }) => ({ ...r, suggested: suggestSkills(r.id, skills) })), store: store.data, demo: DEMO, login: app.isPackaged && process.platform !== 'linux' ? app.getLoginItemSettings().openAtLogin : null, cut: CUT, mac: MAC, limit: readLimit(HOME), music: spotify.connected, musicOld: hasOldMusic(), redirect: REDIRECT, usage: DEMO ? demoUsage() : usage }; });
-  handle('set', (section, key, value) => { if (['names', 'looks', 'plans', 'settings'].includes(section) && typeof key === 'string' && key.length < 200 && JSON.stringify(value ?? null).length < (section === 'plans' || key === 'offices' ? 9000 : 1500)) { store.set(section, key, value); if (section === 'settings' && key === 'auto') captain.retune(); drawMenu(); } });
+  handle('init', async () => { const skills = listSkills(HOME); const snapshot = await source.snapshot(); source.begin(); return { snapshot, staff: team(), skills, roles: ROLES.map(({ want, ...r }) => ({ ...r, suggested: suggestSkills(r.id, skills) })), store: store.data, arrive: !greeted && (greeted = true) && store.data.settings.show !== false, demo: DEMO, login: app.isPackaged && process.platform !== 'linux' ? app.getLoginItemSettings().openAtLogin : null, cut: CUT, mac: MAC, limit: readLimit(HOME), music: spotify.connected, musicOld: hasOldMusic(), redirect: REDIRECT, usage: DEMO ? demoUsage() : usage }; });
+  handle('set', (section, key, value) => { if (['names', 'looks', 'plans', 'settings', 'casts', 'guests', 'pals'].includes(section) && typeof key === 'string' && key.length < 200 && JSON.stringify(value ?? null).length < (section === 'plans' || key === 'offices' ? 9000 : 1500)) { store.set(section, key, value); if (section === 'settings' && key === 'auto') captain.retune(); drawMenu(); } });
   handle('hire', (spec) => tell(() => { const r = hire(HOME, spec || {}); sendTeam(); return r.id; })); handle('update', (id, spec) => tell(async () => { const r = await update(HOME, id, spec || {}, (f) => shell.trashItem(f)); sendTeam(); return r.id; })); handle('letGo', (id) => tell(async () => { await shell.trashItem(ownFile(HOME, id)); sendTeam(); }));
   handle('history', () => { const d = new Date(); d.setHours(0, 0, 0, 0); return source.history(d.getTime()); }); handle('copy', (t) => clipboard.writeText(String(t).slice(0, 500))); handle('layer', (m) => setLayer(m)); handle('hide', () => toggle(false));
   handle('dock', (h) => setDock(Number(h) || 0)); handle('size', (w) => { if (Number.isFinite(w)) { w = Math.max(465, Math.min(widest(), Math.round(w))); resizeTo(w, w / SHAPE); } const b = office(); return { now: b.width, least: 465, most: widest() }; });
   handle('login', (on) => { if (app.isPackaged) { app.setLoginItemSettings({ openAtLogin: !!on }); drawMenu(); } });
   // Messages to the captain. A chat that is open somewhere else is never run here as well: two copies would mix up its messages.
   const folder = (p) => { if (DEMO) return HOME; if (typeof p !== 'string' || !fs.statSync(p, { throwIfNoEntry: false })?.isDirectory()) throw new Error('This office’s folder isn’t on this computer any more.'); return p; };
-  const deliver = async ({ id, cwd, text = '', files = [], compact }) => {
-    if (id !== null && !/^[\w-]{1,64}$/.test(id)) throw new Error('That chat can’t be found.'); const host = id && !captain.has(id) ? await source.host(id) : null; if (host) return { via: host };
-    if (DEMO) return { via: 'office', id: source.demo.say(id, compact ? '/compact' : text, (st) => say('chat', st)) }; const at = { resume: id || undefined, cwd: folder(cwd) };
+  // Someone the person writes to directly runs their own chat, as the helper they were hired as.
+  const castAs = (key) => { const [kind, id] = String(key || '').split(/:(.*)/s); const type = kind === 'staff' ? id : kind === 'pal' ? store.data.pals[id]?.type : null; return type && !['general-purpose', 'helper', 'fork'].includes(type) && (kind === 'pal' || team().some((a) => a.id === type)) ? type : undefined; };
+  const deliver = async ({ id, cwd, text = '', files = [], compact, copy, as }) => {
+    if (id !== null && !/^[\w-]{1,64}$/.test(id)) throw new Error('That chat can’t be found.'); const host = id && !copy && !captain.has(id) ? await source.host(id) : null; if (host) return { via: host };
+    if (DEMO) return { via: 'office', id: source.demo.say(copy ? null : id, compact ? '/compact' : text, (st) => say('chat', st), cwd) }; const at = { resume: id || undefined, cwd: folder(cwd), copy: !!copy, agent: castAs(id ? store.data.casts[id] : as) };
     return { via: 'office', id: compact ? await captain.compact(at) : await captain.send({ ...at, content: message(String(text).slice(0, 1e5), files) }) };
   };
-  handle('say', (m) => tell(() => deliver(m || {}))); handle('pack', (m) => tell(() => deliver({ ...m, compact: true })));
+  handle('say', (m) => tell(() => deliver(m || {}))); handle('pack', (m) => tell(() => deliver({ ...m, copy: false, compact: true }))); handle('nudge', (id) => (DEMO ? source.demo.nudge() : captain.nudge(id)));
+  handle('chats', (project) => (DEMO ? source.demo.chats(project) : recentChats(path.join(HOME, '.claude'), String(project))));
   // Files open in VS Code rather than their own app, so clicking one can never run it.
   // The bell: a small separate Claude reads the notes and answers, so the busy one is not interrupted.
   handle('eta', (notes) => tell(async () => { if (DEMO) { await new Promise((r) => setTimeout(r, 1500)); return 'About five more minutes. The order form is done, and I’m testing it now.'; } const quiet = path.join(app.getPath('userData'), 'usage-check'); return (await captain.quick(ETA_ROLE, String(notes).slice(0, 12e3), quiet)).slice(0, 400); }));
   handle('limit', (n) => tell(() => setLimit(HOME, n)));
   handle('files', (op, cwd, p) => tell(async () => { const root = folder(cwd); if (op === 'list') return browse.list(root, p); if (op === 'read') return browse.read(root, p); const { at } = browse.inside(root, p); if (op === 'open') return shell.openExternal(editorLink(at)); if (op === 'reveal') return shell.showItemInFolder(at); throw new Error('Unknown'); }));
   // Any folder can be an office. Its id matches the one Claude Code uses, so chats started there land in the same office.
-  handle('pickOffice', async () => { app.focus({ steal: true }); let p = !app.isPackaged && process.env.OFFICE_PICK; if (!p) { const r = await dialog.showOpenDialog({ title: 'Open an office', message: 'Choose a project folder, or any file inside it', properties: MAC ? ['openDirectory', 'openFile', 'createDirectory'] : ['openDirectory'], buttonLabel: 'Open office' }); p = r.filePaths[0]; } return p ? officeAt(p) : null; });
+  handle('pickOffice', async () => { let p = !app.isPackaged && process.env.OFFICE_PICK; if (!p) { const r = await stepAside(() => dialog.showOpenDialog({ title: 'Open an office', message: 'Choose a project folder, or any file inside it', properties: MAC ? ['openDirectory', 'openFile', 'createDirectory'] : ['openDirectory'], buttonLabel: 'Open office' })); p = r.filePaths[0]; } return p ? officeAt(p) : null; });
   handle('takeFile', (p) => [takeIn({ path: p })].filter(Boolean));
   handle('answer', (id, key, how) => (DEMO ? source.demo.answer(how) : captain.answer(id, key, how))); handle('stop', (id) => captain.stop(id)); handle('letGoChat', (id) => captain.close(id)); handle('chatState', (id) => captain.state(id));
   handle('commands', (cwd) => listCommands(HOME, typeof cwd === 'string' ? cwd : null));
   // VS Code will bring a chat forward for us, but will not take a message for one that is already open. So the message goes on the clipboard.
   handle('handOver', (id, text) => { if (text) clipboard.writeText(String(text).slice(0, 1e5)); if (!DEMO && /^[\w-]{1,64}$/.test(id)) shell.openExternal(`vscode://anthropic.claude-code/open?session=${id}`); });
   const keepDir = path.join(app.getPath('userData'), 'attachments'); tidyUp(keepDir);
-  handle('pickFiles', async () => { app.focus({ steal: true }); const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], buttonLabel: 'Attach' }); return r.filePaths.map((p) => takeIn({ path: p })).filter(Boolean); }); handle('attach', (list) => (Array.isArray(list) ? list.slice(0, 20).map((f) => takeIn(f, keepDir)).filter(Boolean) : []));
+  handle('pickFiles', async () => { const r = await stepAside(() => dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], buttonLabel: 'Attach' })); return r.filePaths.map((p) => takeIn({ path: p })).filter(Boolean); }); handle('attach', (list) => (Array.isArray(list) ? list.slice(0, 20).map((f) => takeIn(f, keepDir)).filter(Boolean) : []));
   const MUSIC = { bring: () => { spotify.adopt(safeStorage.decryptString(fs.readFileSync(oldMusic()))); fs.rmSync(oldMusic(), { force: true }); }, connect: async (id) => { await spotify.connect(id); fs.rmSync(oldMusic(), { force: true }); toggle(true); win.focus(); }, cancel: () => spotify.cancel(), disconnect: () => spotify.disconnect(), playlists: () => spotify.playlists(), play: (x) => spotify.play(x || {}), press: (k) => spotify.press(k), now: () => (spotify.connected ? spotify.now() : null), cover: (u) => spotify.cover(u), dashboard: () => shell.openExternal('https://developer.spotify.com/dashboard'),
     add: async (link) => { const r = await spotify.lookUp(link); if (Object.keys(store.data.records).length > 40) throw new Error('That’s plenty of records. Remove one first.'); store.set('records', r.uri, r); return r; }, drop: (uri) => store.set('records', String(uri), null) };
   handle('music', async (op, arg) => { if (!Object.hasOwn(MUSIC, op)) return { ok: false, error: 'Unknown' }; try { return { ok: true, value: await MUSIC[op](arg) }; } catch (e) { return { ok: false, error: e.message, code: e.code }; } });
   ipcMain.on('solid', (e, yes) => { if (fromPage(e)) { wantSolid = !!yes; solidify(); } });
-  ipcMain.on('shape', (e, rects) => { if (!CUT || !fromPage(e) || !Array.isArray(rects) || rects.length > 5000) return; win.setShape(rects.filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(r[k]) && r[k] >= 0))); }); handle('quit', () => { setImmediate(() => app.quit()); });
+  ipcMain.on('shape', (e, rects) => { if (!CUT || !fromPage(e) || !Array.isArray(rects) || rects.length > 5000) return; win.setShape(rects.filter((r) => r && ['x', 'y', 'width', 'height'].every((k) => Number.isInteger(r[k]) && r[k] >= 0))); }); handle('quit', () => { setImmediate(() => app.quit()); }); handle('gone', () => { waved?.(); });
   ipcMain.on('attention', (e, n) => { if (fromPage(e) && Number.isInteger(n) && n !== needs) { needs = n; pocket?.needs(n); drawMenu(); } });
   ipcMain.on('drag', (_e, mode) => { clearInterval(dragTimer); if (win.isDestroyed()) return; const side = /^size-([ns]?[ew]?)$/.exec(mode)?.[1]; if (mode !== 'move' && !side) return; const c0 = screen.getCursorScreenPoint(), b0 = win.getBounds(); const began = Date.now(); dragTimer = setInterval(() => { if (Date.now() - began > 60e3 || win.isDestroyed()) return clearInterval(dragTimer); const c = screen.getCursorScreenPoint(), dx = c.x - c0.x, dy = c.y - c0.y; if (mode === 'move') win.setBounds({ ...b0, x: b0.x + dx, y: b0.y + dy }); else { const width = Math.max(420, b0.width + (side.includes('e') ? dx : side.includes('w') ? -dx : 0)), height = Math.max(360, b0.height + (side.includes('s') ? dy : side.includes('n') ? -dy : 0)); win.setBounds({ width, height, x: side.includes('w') ? b0.x + b0.width - width : b0.x, y: side.includes('n') ? b0.y + b0.height - height : b0.y }); } }, 12); });
 }
-app.on('second-instance', () => { if (!win) return; toggle(true); if (pocket?.out) say('command', 'star'); }); app.on('before-quit', (e) => { if (!quitting && captain?.busy && dialog.showMessageBoxSync({ type: 'question', message: 'The captain is still working', detail: 'You sent this message from the office, so quitting stops the work part way.', buttons: ['Keep working', 'Quit anyway'], defaultId: 0, cancelId: 0 }) === 0) return e.preventDefault(); quitting = true; captain?.closeAll(); spotify?.cancel(); }); app.on('window-all-closed', () => {}); app.on('activate', comeForward);
+/** Closing: a question first if a message from here is still being worked on, then the star swallows the office and leaves. The computer shutting down waits for neither. */
+let greeted = false, closing = false, waved = null, shutdown = 0; const showy = () => store.data.settings.show !== false && win.isVisible() && !pocket?.out;
+async function close() {
+  if (captain?.busy && (await stepAside(() => dialog.showMessageBox({ type: 'question', message: 'A king is still working', detail: 'You sent this message from the office, so quitting stops the work part way.', buttons: ['Keep working', 'Quit anyway'], defaultId: 0, cancelId: 0 }))).response === 0) return;
+  if (!win.isDestroyed() && showy()) await new Promise((done) => { waved = done; setTimeout(done, 8000); say('command', 'bye'); }); quitting = true; app.quit();
+}
+app.on('second-instance', () => { if (!win) return; toggle(true); if (pocket?.out) say('command', 'star'); }); app.on('before-quit', (e) => { if (!quitting && Date.now() - shutdown > 60e3 && win && !win.isDestroyed() && (captain?.busy || showy())) { e.preventDefault(); if (!closing) { closing = true; close().catch((x) => { console.error('closing:', x); quitting = true; app.quit(); }).finally(() => { closing = false; }); } return; } quitting = true; captain?.closeAll(); spotify?.cancel(); }); app.on('window-all-closed', () => {}); app.on('activate', comeForward);
 app.whenReady().then(() => {
   // The built app has its place in the Dock like any other. Started from a terminal it would only show Electron's own icon there.
   if (MAC && !app.isPackaged) app.dock?.hide(); Menu.setApplicationMenu(MAC ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }]) : null);
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false)); session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|blob|devtools):/.test(d.url) }));
-  store = new Store(path.join(app.getPath('userData'), 'office.json')); source = startWatching(); captain = new Captain({ query: async () => (await import('../../dist/claude-sdk.mjs')).query, bin: findClaude(os.homedir()), auto: () => store.data.settings.auto === true, tell: (st) => say('chat', st) });
+  store = new Store(path.join(app.getPath('userData'), 'office.json')); source = startWatching(); captain = new Captain({ query: async () => (await import('../../dist/claude-sdk.mjs')).query, bin: findClaude(os.homedir()), auto: () => store.data.settings.auto === true, team: () => teamNote(team()), tell: (st) => say('chat', st) }); powerMonitor.on('shutdown', () => { shutdown = Date.now(); }); try { refreshHires(HOME); } catch (e) { console.error('hires:', e.message); }
   const box = lockbox(path.join(app.getPath('userData'), 'music.key')); spotify = new Spotify({ file: path.join(app.getPath('userData'), 'music.lock'), seal: box.seal, unseal: box.unseal, open: (u) => shell.openExternal(u) }); wire(); createWindow(); pocket = makePocket({ BrowserWindow, screen, ipcMain, main: () => win, here, root, office, place, keep: (b) => store.set('settings', 'bounds', b), layer: () => store.data.settings.layer, quitting: () => quitting, changed: drawMenu, solidify }); win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) pocket.reset(); }); tray = new Tray(trayIcon()); if (process.platform === 'win32') tray.on('click', () => tray.popUpContextMenu()); drawMenu();
-  const keys = (k, f) => { if (!globalShortcut.register(k, f)) console.warn(`${k} is used by another app`); }; keys(KEYS.layer, () => { toggle(true); setLayer(store.data.settings.layer === 'float' ? 'desktop' : 'float'); }); keys(KEYS.hide, () => toggle());
+  const keys = (k, f) => { if (!globalShortcut.register(k, f)) console.warn(`${k} is used by another app`); }; keys(KEYS.layer, () => { toggle(true); setLayer(store.data.settings.layer === 'float' ? store.data.settings.low || 'desktop' : 'float'); }); keys(KEYS.hide, () => toggle());
   const dir = path.join(HOME, '.claude', 'agents'); try { let t; fs.watch(dir, () => { clearTimeout(t); t = setTimeout(sendTeam, 300); }); } catch { /* no helpers folder yet */ }
   screen.on('display-removed', () => (pocket.talk ? place(goodBounds(pocket.talk)) : win.setBounds(goodBounds(win.getBounds())))); if (!app.isPackaged && process.env.OFFICE_TEST) import(process.env.OFFICE_TEST).then((m) => m.default({ app, win, store, setLayer, HOME }));
 });
