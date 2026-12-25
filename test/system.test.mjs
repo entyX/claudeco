@@ -1,6 +1,6 @@
 // What differs between macOS, Windows and Linux, tried for all three wherever this runs.
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { claudePlaces, cutsShape, editorLink, guessFolder, relaunchArgs, shortcuts, stackWindow, windowStyle } from '../src/core/system.js';
+import { asksPointer, claudePlaces, followPointer, cutsShape, editorLink, guessFolder, relaunchArgs, shortcuts, stackWindow, windowStyle } from '../src/core/system.js';
 import { describeTool, lastPart } from '../src/core/describe.js'; import { Watcher } from '../src/core/watcher.js'; import { list, read } from '../src/main/browse.js';
 import { wordsFor } from '../src/renderer/ui/where.js'; import { mark, rectsOf } from '../src/renderer/ui/outline.js';
 
@@ -24,7 +24,11 @@ test('the filing cabinet always uses forward slashes inside an office', () => {
 });
 test('windows float, step back and take their shape in each system’s own way', () => {
   const said = (mode, on) => { const a = []; stackWindow({ setAlwaysOnTop: (...x) => a.push(...x) }, mode, on); return a; }; for (const on of ['darwin', 'win32', 'linux']) assert.deepEqual(said('float', on), [true, 'floating']); assert.deepEqual(said('desktop', 'darwin'), [true, 'normal', -1]); assert.deepEqual(said('desktop', 'win32'), [false]);
-  assert.equal(windowStyle('darwin').type, 'panel'); assert.equal(windowStyle('win32').type, 'toolbar'); assert.equal(windowStyle('linux').type, undefined); assert.deepEqual(['darwin', 'win32', 'linux'].map(cutsShape), [false, false, true]); assert.equal(shortcuts('darwin').layer, 'Control+Alt+O'); assert.equal(shortcuts('win32').layer, 'Super+Alt+O');
+  assert.equal(windowStyle('darwin').type, 'panel'); assert.equal(windowStyle('win32').type, 'toolbar'); assert.equal(windowStyle('linux').type, undefined); const x = { XDG_SESSION_TYPE: 'x11' }, y = { WAYLAND_DISPLAY: 'wayland-0' }; assert.deepEqual(['darwin', 'win32', 'linux'].map((on) => [cutsShape(on, y), asksPointer(on, x)]), [[false, false], [false, false], [true, true]]); assert.deepEqual([cutsShape('linux', x), asksPointer('linux', y)], [false, false]); assert.equal(shortcuts('darwin').layer, 'Control+Alt+O'); assert.equal(shortcuts('win32').layer, 'Super+Alt+O');
+});
+test('a window that lets clicks through still hears where the pointer is, and when it has left', async () => {
+  const sent = [], p = { x: 5, y: 5 }; let solid = false; const stop = followPointer({ win: { isDestroyed: () => false, isVisible: () => true, getBounds: () => ({ x: 100, y: 100, width: 50, height: 50 }), webContents: { send: (_c, d) => sent.push(d) } }, screen: { getCursorScreenPoint: () => p }, solid: () => solid, every: 5 }), wait = () => new Promise((r) => setTimeout(r, 40));
+  await wait(); assert.deepEqual(sent, []); Object.assign(p, { x: 110, y: 120 }); await wait(); assert.deepEqual(sent, [{ x: 10, y: 20 }]); solid = true; p.x = 111; await wait(); assert.equal(sent.length, 1); solid = false; p.x = 300; await wait(); assert.deepEqual(sent.at(-1), null); assert.equal(sent.length, 2); stop();
 });
 test('on Wayland the app starts again through Xwayland, once', () => {
   const env = { XDG_SESSION_TYPE: 'wayland', DISPLAY: ':0' }; assert.deepEqual(relaunchArgs(['app', '--demo'], env, 'linux'), ['--demo', '--ozone-platform=x11']); assert.equal(relaunchArgs(['app', '--ozone-platform=x11'], env, 'linux'), null); assert.equal(relaunchArgs(['app'], { ...env, XDG_SESSION_TYPE: 'x11' }, 'linux'), null); assert.equal(relaunchArgs(['app'], { XDG_SESSION_TYPE: 'wayland' }, 'linux'), null); assert.equal(relaunchArgs(['app'], env, 'darwin'), null);

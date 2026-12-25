@@ -3,13 +3,13 @@
 import { BrowserWindow, screen } from 'electron'; import { execFile } from 'node:child_process'; import { promisify } from 'node:util'; import fs from 'node:fs'; import path from 'node:path';
 const out = path.join(process.cwd(), 'release', 'smoke'), wait = (ms) => new Promise((r) => setTimeout(r, ms)), on = process.platform, tag = process.env.SMOKE_NAME || on;
 // Never blocks: the app has to keep running while the mouse moves.
-const run = promisify(execFile), shell = async (c, ...a) => (await run(c, a, { encoding: 'utf8', timeout: 20e3 })).stdout;
+const run = promisify(execFile), shell = async (c, ...a) => (await run(c, a, { encoding: 'utf8', timeout: 60e3, env: { ...process.env, DISPLAY: process.env.SMOKE_DISPLAY || process.env.DISPLAY } })).stdout;
 const ps = (code) => shell('powershell', '-NoProfile', '-Command', code);
-const MOUSE = "Add-Type -Name M -Namespace W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y); [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'; [void][W.M]::SetProcessDPIAware();";
+const MOUSE = "Add-Type -Name M -Namespace W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); [DllImport(\"user32.dll\")] public static extern bool SetCursorPos(int x, int y); [DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'; [void][W.M]::SetProcessDPIAware(); $w=[Diagnostics.Stopwatch]::StartNew();";
 /** A real click by the system's own mouse, arriving in small steps the way a hand does. */
 async function click(x, y) {
   if (on === 'linux') { for (const d of [24, 12, 4, 0]) { await shell('xdotool', 'mousemove', String(x + d), String(y + d)); await wait(150); } await wait(400); await shell('xdotool', 'click', '1'); }
-  if (on === 'win32') await ps(`${MOUSE} foreach ($d in 24,12,4,0) { [void][W.M]::SetCursorPos(${x}+$d, ${y}+$d); Start-Sleep -Milliseconds 150 }; Start-Sleep -Milliseconds 400; [W.M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W.M]::mouse_event(4,0,0,0,[UIntPtr]::Zero)`);
+  if (on === 'win32') console.log('mouse took', (await ps(`${MOUSE} foreach ($d in 24,12,4,0) { [void][W.M]::SetCursorPos(${x}+$d, ${y}+$d); Start-Sleep -Milliseconds 150 }; Start-Sleep -Milliseconds 400; [W.M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [W.M]::mouse_event(4,0,0,0,[UIntPtr]::Zero); $w.ElapsedMilliseconds`)).trim(), 'ms');
 }
 async function desktop(name) { const f = path.join(out, `${tag}-${name}.png`); try { if (on === 'linux') await shell('import', '-window', 'root', f); else if (on === 'darwin') await shell('screencapture', '-x', f); else await ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; ${MOUSE} $b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('${f}')`); } catch (e) { console.log('no desktop picture:', String(e.message).slice(0, 200)); } }
 
@@ -22,7 +22,7 @@ export default async function ({ app, win }) {
   try {
     check('the page starts', await until('!!window.__office', 90e3)); await js("document.querySelector('.hello button')?.click()"); await wait(5000);
     const seen = await win.webContents.capturePage(), b = seen.toBitmap(); let some = 0; for (let i = 3; i < b.length; i += 400) if (b[i] > 200) some++; check('the office is drawn', some / (b.length / 400) > 0.15, `${Math.round(some / (b.length / 400) * 100)}% of the window`); check('the corners stay clear', b[3] === 0); await picture('office');
-    if (on === 'linux') { const { width: W } = seen.getSize(), k = Math.sqrt(b.length / 4 / (W * seen.getSize().height)); let cut = 0; for (let i = 3; i < b.length; i += 4) if (b[i] > 60) { const x = (i >> 2) % Math.round(W * k) / k, y = Math.floor((i >> 2) / Math.round(W * k)) / k; if (!shape.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)) cut++; } check('nothing drawn is cut off', shape?.length > 1 && cut < 400, `${cut} dots outside ${shape?.length} pieces`); }
+    if (shape) { const { width: W } = seen.getSize(), k = Math.sqrt(b.length / 4 / (W * seen.getSize().height)); let cut = 0; for (let i = 3; i < b.length; i += 4) if (b[i] > 60) { const x = (i >> 2) % Math.round(W * k) / k, y = Math.floor((i >> 2) / Math.round(W * k)) / k; if (!shape.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height)) cut++; } check('nothing drawn is cut off', shape?.length > 1 && cut < 400, `${cut} dots outside ${shape?.length} pieces`); }
     if (on !== 'darwin') {
       // A plain window behind the office counts the clicks that get through.
       const back = new BrowserWindow({ ...screen.getPrimaryDisplay().workArea, frame: false, show: false, skipTaskbar: true }); await back.loadURL('data:text/html,<body style="background:%23356"><script>n=0;addEventListener("mousedown",()=>n++)</script>'); back.show(); win.moveTop(); await wait(1500);

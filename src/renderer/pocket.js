@@ -23,6 +23,7 @@ const onStar = (e) => Math.hypot(e.clientX - MID, e.clientY - MID) <= R + 6;
 function hover(yes) { if (yes === over) return; over = yes; if (yes) met = now(); tip.hidden = !yes; if (solid !== yes) api.solid((solid = yes)); draw(); }
 addEventListener('pointermove', (e) => { if (press) { if (Math.hypot(e.screenX - press.x, e.screenY - press.y) > 4) { press.far = true; tip.hidden = true; } return; } hover(onStar(e)); });
 document.addEventListener('mouseleave', () => { if (!press) hover(false); });
+window.office.onPointer((p) => { if (!press) hover(!!p && onStar({ clientX: p.x, clientY: p.y })); });
 canvas.addEventListener('pointerdown', (e) => { if (e.button || !onStar(e)) return; clearTimeout(soon); canvas.setPointerCapture(e.pointerId); canvas.focus(); press = { x: e.screenX, y: e.screenY, far: false }; api.drag(true); draw(); });
 const release = (e) => { if (!press) return; const { far } = press; press = null; api.drag(false); if (!far && e.type === 'pointerup') { giggle = now(); play('meow'); soon = setTimeout(() => api.talk(), 290); } if (!onStar(e)) hover(false); else tip.hidden = false; draw(); };
 addEventListener('pointerup', release); addEventListener('pointercancel', release);

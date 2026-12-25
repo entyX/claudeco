@@ -1,11 +1,11 @@
 // The office packed away: the office window hides, and a small window the size of the star stands where the star was.
 // Nothing is closed. The office's own size and place are never the small window's.
 import path from 'node:path';
-import { cutsShape, stackWindow, windowStyle } from '../core/system.js';
+import { asksPointer, cutsShape, followPointer, stackWindow, windowStyle } from '../core/system.js';
 import { around, beside, comeBack, hold, REACH } from '../core/pocket-math.js';
 
 export function makePocket({ BrowserWindow, screen, ipcMain, main, here, root, office, place, keep, layer, quitting, changed, solidify = () => {} }) {
-  let star = null, loaded = null, out = false, shown = true, at = null, anchor = { x: 0.5, y: 0.7 }, moved = false, needs = 0, talk = null, told = '', pose = {}, timer;
+  let firm = false, star = null, loaded = null, out = false, shown = true, at = null, anchor = { x: 0.5, y: 0.7 }, moved = false, needs = 0, talk = null, told = '', pose = {}, timer;
   const alive = () => star && !star.isDestroyed();
   const areaAt = (p) => screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) }).workArea;
   const tell = () => { if (alive()) star.webContents.send('pocket', { ...pose, needs }); };
@@ -15,7 +15,7 @@ export function makePocket({ BrowserWindow, screen, ipcMain, main, here, root, o
   function build() {
     if (alive()) return loaded;
     star = new BrowserWindow({ ...around(at || { x: 0, y: 0 }), transparent: true, frame: false, hasShadow: false, resizable: false, fullscreenable: false, maximizable: false, minimizable: false, skipTaskbar: true, show: false, ...windowStyle(), title: 'Claude Office', backgroundColor: '#00000000', acceptFirstMouse: true, webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
-    if (!cutsShape()) star.setIgnoreMouseEvents(true, { forward: true }); star.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true }); stack(layer());
+    firm = false; if (!cutsShape()) star.setIgnoreMouseEvents(true, { forward: true }); if (asksPointer()) followPointer({ win: star, screen, solid: () => firm }); star.setVisibleOnAllWorkspaces(true, { skipTransformProcessType: true }); stack(layer());
     star.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); star.webContents.on('will-navigate', (e) => e.preventDefault());
     star.on('close', (e) => { if (!quitting()) e.preventDefault(); }); star.webContents.on('render-process-gone', () => undo());
     loaded = star.loadFile(path.join(root, 'dist', 'pocket.html')); return loaded;
@@ -52,7 +52,7 @@ export function makePocket({ BrowserWindow, screen, ipcMain, main, here, root, o
   ipcMain.on('star:pull', (e, on) => { if (e.sender === main()?.webContents && talk) drag(on); });
   star1('star:talk', () => main().webContents.send('command', 'talk'));
   star1('star:open', () => { stop(); main().webContents.send('command', 'star'); });
-  star1('star:solid', (yes) => { if (!cutsShape()) star.setIgnoreMouseEvents(!yes, { forward: true }); });
+  star1('star:solid', (yes) => { firm = yes; if (!cutsShape()) star.setIgnoreMouseEvents(!yes, { forward: true }); });
   function drag(on) {
     stop(); if (!on) { if (moved) keep(comeBack({ star: at, office: office(), anchor, area: areaAt(at), moved })); return; }
     const c0 = screen.getCursorScreenPoint(), p0 = at, began = Date.now();

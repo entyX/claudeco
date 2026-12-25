@@ -1,4 +1,4 @@
-// Linux only. The window is cut to the shape of what is drawn, so clicks beside the office reach whatever is behind it.
+// Linux on Wayland only. The window is cut to the shape of what is drawn, so clicks beside the office reach whatever is behind it.
 // The scene is shrunk to a coarse grid and every panel is added to it. Squares that show anything stay part of the window.
 export const CELL = 8;
 
@@ -45,5 +45,5 @@ export function makeOutline(o) {
   const ask = () => { soon ||= requestAnimationFrame(() => update(false)); };
   for (const l of o.layers) new MutationObserver(ask).observe(l, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'open'] });
   addEventListener('resize', () => { seen = null; at = -1e9; send([]); setTimeout(ask, 120); });
-  return { drawn(now) { if (now - at < 180) return; at = now; update(true); }, ask };
+  return { drawn() { const now = performance.now(); if (now - at < 180) return; at = now; update(true); }, ask };
 }

@@ -8,7 +8,7 @@ import { listAgents, hire, update, ownFile } from '../core/staff.js';
 import { ROLES, suggestSkills } from '../core/roles.js';
 import { listCommands } from '../core/commands.js';
 import { findClaude } from '../core/live-limits.js';
-import { shortcuts, windowStyle, stackWindow, cutsShape, editorLink, relaunchArgs } from '../core/system.js';
+import { shortcuts, windowStyle, stackWindow, asksPointer, cutsShape, followPointer, editorLink, relaunchArgs } from '../core/system.js';
 import { Demo, demoUsage } from './demo.js';
 import { Captain } from './captain.js';
 import { Spotify, REDIRECT } from './spotify.js';
@@ -20,7 +20,7 @@ import { takeIn, tidyUp, message } from './files.js';
 import { makePocket } from './pocket.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url)); const root = path.join(here, '..', '..'); const DEMO = process.argv.includes('--demo');
-const MAC = process.platform === 'darwin', CUT = cutsShape(), KEYS = shortcuts();
+const MAC = process.platform === 'darwin', CUT = cutsShape() || (!app.isPackaged && process.env.OFFICE_CUT === '1'), KEYS = shortcuts();
 if (process.platform === 'linux') app.commandLine.appendSwitch('enable-transparent-visuals'); const again = relaunchArgs(process.argv, process.env); if (again) { app.relaunch({ args: again }); app.exit(0); }
 // Demo mode never touches the real settings or helpers.
 const HOME = DEMO ? fs.mkdtempSync(path.join(os.tmpdir(), 'office-demo-')) : os.homedir(); if (DEMO) app.setPath('userData', path.join(HOME, 'data'));
@@ -66,7 +66,7 @@ function resizeTo(w, h) { const b = office(), a = screen.getDisplayMatching(b).w
 const SHAPE = 1080 / 840; const widest = () => { const a = screen.getDisplayMatching(win.getBounds()).workArea; return Math.floor(Math.min(a.width, a.height * SHAPE)); };
 function createWindow() {
   win = new BrowserWindow({ ...goodBounds(store.data.settings.bounds), transparent: true, frame: false, hasShadow: false, resizable: false, fullscreenable: false, maximizable: false, minimizable: false, skipTaskbar: true, show: false, ...windowStyle(), ...(MAC ? {} : { icon: path.join(root, 'assets', 'icon.png') }), title: 'Claude Office', backgroundColor: '#00000000', acceptFirstMouse: true, webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
-  isSolid = false; if (!CUT) win.setIgnoreMouseEvents(true, { forward: true }); win.loadFile(path.join(root, 'dist', 'index.html'));
+  isSolid = false; if (!CUT) win.setIgnoreMouseEvents(true, { forward: true }); if (asksPointer()) followPointer({ win, screen, solid: () => isSolid }); win.loadFile(path.join(root, 'dist', 'index.html'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.once('ready-to-show', () => { setLayer(store.data.settings.layer); win.showInactive(); drawMenu(); });
   let t; const keep = () => { clearTimeout(t); t = setTimeout(() => { if (!win.isDestroyed()) store.set('settings', 'bounds', office()); }, 400); }; win.on('move', keep); win.on('resize', keep);

@@ -8,14 +8,25 @@ export const shortcuts = (on = HERE) => (on === 'darwin' ? { layer: 'Control+Alt
 export const windowStyle = (on = HERE) => (on === 'darwin' ? { type: 'panel' } : on === 'win32' ? { type: 'toolbar', roundedCorners: false } : {});
 /** macOS can keep a window one step below the ordinary ones. Elsewhere it becomes an ordinary window that others can cover. */
 export function stackWindow(win, mode, on = HERE) { if (mode === 'float') win.setAlwaysOnTop(true, 'floating'); else if (on === 'darwin') win.setAlwaysOnTop(true, 'normal', -1); else win.setAlwaysOnTop(false); }
-/** Linux never tells a window about a pointer it lets through, so there the window is cut to the shape of what is drawn instead (see `outline.js`). */
-export const cutsShape = (on = HERE) => on === 'linux';
+const wayland = (env) => env.XDG_SESSION_TYPE === 'wayland' || !!env.WAYLAND_DISPLAY;
+/** Linux never tells a window about a pointer it lets through. On X11 the app can ask where the pointer is instead. */
+export const asksPointer = (on = HERE, env = process.env) => on === 'linux' && !wayland(env);
+/** Wayland keeps even that to itself, so there the window is cut to the shape of what is drawn (see `outline.js`). */
+export const cutsShape = (on = HERE, env = process.env) => on === 'linux' && wayland(env);
+/** Tells a page where the pointer is while its window lets clicks through, and once when it has left. */
+export function followPointer({ win, screen, solid, every = 40 }) {
+  let last = '', at = 0; const t = setInterval(() => {
+    if (win.isDestroyed()) return clearInterval(t); if (!win.isVisible()) return; const p = screen.getCursorScreenPoint(), b = win.getBounds(), x = p.x - b.x, y = p.y - b.y, inside = x >= 0 && y >= 0 && x < b.width && y < b.height, sig = inside ? `${x},${y}` : '';
+    // Said again now and then even when it rests, because the Claudes move about under it.
+    if (inside && solid()) { last = sig; return; } if (sig === last && (!inside || Date.now() - at < 300)) return; last = sig; at = Date.now(); win.webContents.send('pointer', inside ? { x, y } : null);
+  }, every); return () => clearInterval(t);
+}
 /** Opens a file in VS Code. Windows paths need forward slashes and one in front of the drive. */
 export const editorLink = (at, on = HERE) => `vscode://file${encodeURI(on === 'win32' ? `/${at.replace(/\\/g, '/').replace(/^\/+/, '')}` : at)}`;
 /** The folder a chat ran in, guessed from the name Claude Code gave its log folder. Only used when the log doesn't say. */
 export const guessFolder = (name) => { const drive = /^([A-Za-z])--(.*)$/.exec(name); return drive ? `${drive[1]}:\\${drive[2].replace(/-/g, '\\')}` : `/${name.replace(/^-/, '').replace(/-/g, '/')}`; };
 /** Wayland doesn't let an app place its own window or keep it on top, so there the office goes through Xwayland. Null when nothing has to change. */
-export function relaunchArgs(argv, env, on = HERE) { return on === 'linux' && env.XDG_SESSION_TYPE === 'wayland' && env.DISPLAY && !argv.some((a) => a.startsWith('--ozone-platform')) ? [...argv.slice(1), '--ozone-platform=x11'] : null; }
+export function relaunchArgs(argv, env, on = HERE) { return on === 'linux' && wayland(env) && env.DISPLAY && !argv.some((a) => a.startsWith('--ozone-platform')) ? [...argv.slice(1), '--ozone-platform=x11'] : null; }
 
 /** Places Claude Code may be installed, best first. */
 export function claudePlaces(home, env = process.env, on = HERE) {
