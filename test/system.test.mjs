@@ -1,0 +1,36 @@
+// What differs between macOS, Windows and Linux, tried for all three wherever this runs.
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { claudePlaces, cutsShape, editorLink, guessFolder, relaunchArgs, shortcuts, stackWindow, windowStyle } from '../src/core/system.js';
+import { describeTool, lastPart } from '../src/core/describe.js'; import { Watcher } from '../src/core/watcher.js'; import { list, read } from '../src/main/browse.js';
+import { wordsFor } from '../src/renderer/ui/where.js'; import { mark, rectsOf } from '../src/renderer/ui/outline.js';
+
+test('Claude Code is looked for where each system’s installers put it', () => {
+  const w = claudePlaces('C:\\Users\\me', { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local', Path: 'D:\\tools;' }, 'win32');
+  for (const f of ['C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe', 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WinGet\\Links\\claude.exe', 'D:\\tools\\claude.exe']) assert.ok(w.includes(f), f);
+  const l = claudePlaces('/home/me', { PATH: '/home/me/.nvm/versions/node/v22/bin:relative::/usr/bin' }, 'linux'); assert.ok(l.includes('/usr/bin/claude') && l.includes('/home/me/.nvm/versions/node/v22/bin/claude')); assert.ok(l.every((f) => f.startsWith('/')));
+  assert.equal(claudePlaces('/Users/me', { PATH: '' }, 'darwin')[0], '/opt/homebrew/bin/claude');
+});
+test('Windows paths open in VS Code, and give files and folders their own names', () => {
+  assert.equal(editorLink('C:\\My work\\a.js', 'win32'), 'vscode://file/C:/My%20work/a.js'); assert.equal(editorLink('/Users/me/a b.js', 'darwin'), 'vscode://file/Users/me/a%20b.js');
+  assert.equal(lastPart('C:\\Users\\me\\shop\\cart.js'), 'cart.js'); assert.equal(lastPart('/home/me/shop/'), 'shop'); assert.equal(describeTool('Edit', { file_path: 'C:\\shop\\cart.js' }).label, 'editing cart.js'); assert.equal(describeTool('PowerShell', { command: 'git push' }).place, 'git');
+  assert.equal(guessFolder('C--Users-me-shop'), 'C:\\Users\\me\\shop'); assert.equal(guessFolder('-home-me-shop'), '/home/me/shop');
+});
+test('a chat logged on Windows gets a room named after its folder', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-win-')), p = path.join(root, 'projects', 'C--Users-me-My-Shop'); fs.mkdirSync(p, { recursive: true });
+  fs.writeFileSync(path.join(p, 'S1.jsonl'), `${JSON.stringify({ type: 'user', cwd: 'C:\\Users\\me\\My Shop', timestamp: new Date().toISOString(), message: { content: 'hello' } })}\r\n`); const w = new Watcher({ root }); w.poll(); const r = Object.values(w.snapshot().rooms)[0]; assert.deepEqual([r.name, r.path], ['My Shop', 'C:\\Users\\me\\My Shop']); assert.equal(w.world.agents.S1.task, 'hello');
+});
+test('the filing cabinet always uses forward slashes inside an office', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office-files-')); fs.mkdirSync(path.join(root, 'a', 'b'), { recursive: true }); fs.writeFileSync(path.join(root, 'a', 'b', 'c.txt'), 'hi'); assert.equal(list(root, 'a')[0].path, 'a/b'); assert.equal(list(root, 'a/b')[0].path, 'a/b/c.txt'); assert.equal(read(root, 'a/b/c.txt').path, 'a/b/c.txt'); assert.throws(() => list(root, '..'), /outside/);
+});
+test('windows float, step back and take their shape in each system’s own way', () => {
+  const said = (mode, on) => { const a = []; stackWindow({ setAlwaysOnTop: (...x) => a.push(...x) }, mode, on); return a; }; for (const on of ['darwin', 'win32', 'linux']) assert.deepEqual(said('float', on), [true, 'floating']); assert.deepEqual(said('desktop', 'darwin'), [true, 'normal', -1]); assert.deepEqual(said('desktop', 'win32'), [false]);
+  assert.equal(windowStyle('darwin').type, 'panel'); assert.equal(windowStyle('win32').type, 'toolbar'); assert.equal(windowStyle('linux').type, undefined); assert.deepEqual(['darwin', 'win32', 'linux'].map(cutsShape), [false, false, true]); assert.equal(shortcuts('darwin').layer, 'Control+Alt+O'); assert.equal(shortcuts('win32').layer, 'Super+Alt+O');
+});
+test('on Wayland the app starts again through Xwayland, once', () => {
+  const env = { XDG_SESSION_TYPE: 'wayland', DISPLAY: ':0' }; assert.deepEqual(relaunchArgs(['app', '--demo'], env, 'linux'), ['--demo', '--ozone-platform=x11']); assert.equal(relaunchArgs(['app', '--ozone-platform=x11'], env, 'linux'), null); assert.equal(relaunchArgs(['app'], { ...env, XDG_SESSION_TYPE: 'x11' }, 'linux'), null); assert.equal(relaunchArgs(['app'], { XDG_SESSION_TYPE: 'wayland' }, 'linux'), null); assert.equal(relaunchArgs(['app'], env, 'darwin'), null);
+});
+test('keys and places are called what that system calls them', () => { assert.equal(wordsFor('MacIntel').files, 'Finder'); assert.equal(wordsFor('Win32').files, 'File Explorer'); assert.equal(wordsFor('Linux x86_64').paste, 'Ctrl V'); assert.equal(wordsFor('darwin').computer, 'Mac'); });
+test('the drawn squares become a few rectangles that cover exactly the same squares', () => {
+  const cols = 9, rows = 7, on = new Uint8Array(cols * rows); mark(on, cols, rows, { left: 8, right: 40, top: 8, bottom: 32 }); mark(on, cols, rows, { left: 50, right: 900, top: 40, bottom: 41 }); const rects = rectsOf(on, cols, rows), back = new Uint8Array(cols * rows); assert.equal(rects.length, 2);
+  for (const r of rects) for (let y = r.y / 8; y < (r.y + r.height) / 8; y++) for (let x = r.x / 8; x < (r.x + r.width) / 8; x++) { assert.equal(back[y * cols + x], 0); back[y * cols + x] = 1; } assert.deepEqual(back, on);
+});

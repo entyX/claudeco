@@ -1,0 +1,32 @@
+{
+  "name": "claude-office",
+  "productName": "Claude Office",
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "description": "A cozy floating office that shows what your Claudes are doing.",
+  "repository": { "type": "git", "url": "git+https://github.com/entyX/claudeco.git" },
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && node scripts/start.mjs",
+    "demo": "npm run build && node scripts/start.mjs --demo",
+    "test": "node --test \"test/*.test.mjs\"",
+    "smoke": "npm run build && node scripts/start.mjs --demo --script scripts/smoke.mjs",
+    "icons": "npm run build && node scripts/start.mjs --demo --script scripts/draw-icons.mjs",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
+    "@electron/packager": "^20.3.1",
+    "@fontsource-variable/gabarito": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "electron": "^45.8.2",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "zod": "^4.6.7"
+  }
+}
