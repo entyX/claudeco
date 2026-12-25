@@ -152,7 +152,7 @@ Playing music from the office needs Spotify Premium and a free app you create on
 
 ### Good to know on Linux
 
-- On Wayland, the office runs through Xwayland, because Wayland doesn't let an app place its own window. Nearly every desktop includes Xwayland. Some don't keep the office above other windows. If something looks off, sign in with an X11 (Xorg) session if your system offers one.
+- On Wayland, the office runs through Xwayland, because Wayland doesn't let an app place its own window. Nearly every desktop includes Xwayland. Some don't keep the office above other windows, and clicks right beside the office may not reach the window behind it. If something looks off, sign in with an X11 (Xorg) session if your system offers one.
 - On X11, your desktop needs a compositor for the see-through parts. GNOME, KDE, Cinnamon and Xfce have one built in.
 - Shortcuts may not work on Wayland. The menu and the star still do.
 - GNOME needs the AppIndicator extension to show a tray icon. Ubuntu already has it.
