@@ -8,7 +8,7 @@ function setUp() {
   const handlers = new Map(), made = []; const cursor = { x: 0, y: 0 }; let area = { x: 0, y: 25, width: 1440, height: 875 }, removed;
   class Win {
     constructor(b) { this.bounds = { x: b.x, y: b.y, width: b.width, height: b.height }; this.visible = false; this.dead = false; this.webContents = { send: (...a) => this.sent.push(a), on() {}, setWindowOpenHandler() {}, reload() {} }; this.sent = []; made.push(this); }
-    setBounds(b) { this.bounds = { ...b }; } getBounds() { return { ...this.bounds }; } show() { this.visible = true; } showInactive() { this.visible = true; } hide() { this.visible = false; } isDestroyed() { return this.dead; } destroy() { this.dead = true; }
+    setBounds(b) { this.bounds = { ...b }; } getBounds() { return { ...this.bounds }; } show() { this.visible = true; } showInactive() { this.visible = true; } hide() { this.visible = false; } isVisible() { return this.visible; } isDestroyed() { return this.dead; } destroy() { this.dead = true; }
     setIgnoreMouseEvents() {} setVisibleOnAllWorkspaces() {} setAlwaysOnTop(...a) { this.top = a; } moveTop() {} focus() { this.focused = true; } on() {} loadFile() { return Promise.resolve(); }
   }
   const main = new Win({ x: 300, y: 100, width: 1080, height: 760 }); main.visible = true; let saved = null; const solids = [];

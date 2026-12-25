@@ -19,7 +19,7 @@ export function followPointer({ win, screen, solid, every = 40 }) {
     if (win.isDestroyed()) return clearInterval(t); if (!win.isVisible()) return; const p = screen.getCursorScreenPoint(), b = win.getBounds(), x = p.x - b.x, y = p.y - b.y, inside = x >= 0 && y >= 0 && x < b.width && y < b.height, sig = inside ? `${x},${y}` : '';
     // Said again now and then even when it rests, because the Claudes move about under it.
     if (inside && solid()) { last = sig; return; } if (sig === last && (!inside || Date.now() - at < 300)) return; last = sig; at = Date.now(); win.webContents.send('pointer', inside ? { x, y } : null);
-  }, every); return () => clearInterval(t);
+  }, every); t.unref?.(); return () => clearInterval(t);
 }
 /** Opens a file in VS Code. Windows paths need forward slashes and one in front of the drive. */
 export const editorLink = (at, on = HERE) => `vscode://file${encodeURI(on === 'win32' ? `/${at.replace(/\\/g, '/').replace(/^\/+/, '')}` : at)}`;
