@@ -152,7 +152,8 @@ Playing music from the office needs Spotify Premium and a free app you create on
 
 ### Good to know on Linux
 
-- On Wayland, the office runs through Xwayland, because Wayland doesn't let an app place its own window. Nearly every desktop includes Xwayland.
+- On Wayland, the office runs through Xwayland, because Wayland doesn't let an app place its own window. Nearly every desktop includes Xwayland. Some don't keep the office above other windows. If something looks off, sign in with an X11 (Xorg) session if your system offers one.
+- On X11, your desktop needs a compositor for the see-through parts. GNOME, KDE, Cinnamon and Xfce have one built in.
 - Shortcuts may not work on Wayland. The menu and the star still do.
 - GNOME needs the AppIndicator extension to show a tray icon. Ubuntu already has it.
 
@@ -166,4 +167,4 @@ Playing music from the office needs Spotify Premium and a free app you create on
 | `npm run smoke` | Opens the demo and checks that it draws, takes clicks, packs away and comes back |
 | `npm run package` | Builds the app for the system you're on |
 
-The code is in `src`: `core` reads the logs, `main` runs the windows, and `renderer` draws the office. What differs between systems is in `src/core/system.js`. The Check workflow on the Actions page runs the tests, the demo and the build on macOS, Windows and Linux. Start it there with "Run workflow".
+The code is in `src`: `core` reads the logs, `main` runs the windows, and `renderer` draws the office. What differs between systems is in `src/core/system.js`. The Check workflow on the Actions page runs the tests, the demo and the build on macOS, Windows and Linux. Start it there with "Run workflow". GitHub's machines have no graphics card, no real Claude Code chats and no Spotify, so those parts are only tried by hand, and so far only on macOS.
