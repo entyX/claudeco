@@ -25,21 +25,29 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq xvfb openbox picom xdotool imagemagick
+          sudo apt-get install -yq xvfb openbox picom xfwm4 xdotool imagemagick
           npx install-electron --no
           box=node_modules/electron/dist/chrome-sandbox
           sudo chown root:root "$box"
           sudo chmod 4755 "$box"
-      - name: Open the real app (Linux)
+      - name: Open the real app on two kinds of desktop (Linux)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
+        timeout-minutes: 5
         run: |
-          Xvfb :99 -screen 0 1600x1000x24 +extension Composite & sleep 2
-          export DISPLAY=:99
-          openbox & sleep 1
-          picom --backend xrender & sleep 1
-          npm run smoke -- --enable-unsafe-swiftshader
+          npm run build
+          try() { # number, name, then the programs that make up the desktop
+            n=$1; name=$2; shift 2
+            Xvfb ":$n" -screen 0 1600x1000x24 +extension Composite & sleep 2
+            for program in "$@"; do DISPLAY=":$n" $program & sleep 1; done
+            DISPLAY=":$n" SMOKE_NAME=$name node scripts/start.mjs --demo --script scripts/smoke.mjs --enable-unsafe-swiftshader
+          }
+          bad=0
+          try 98 linux-xfce "dbus-run-session xfwm4 --compositor=on" || bad=1
+          try 99 linux-openbox openbox "picom --backend xrender" || bad=1
+          exit $bad
       - name: Open the real app (Mac and Windows)
         if: ${{ !cancelled() && runner.os != 'Linux' }}
+        timeout-minutes: 5
         run: npm run smoke -- --enable-unsafe-swiftshader
       - run: npm run package
         if: ${{ !cancelled() }}
