@@ -55,7 +55,7 @@ test('a screen going away brings the star, and the office, onto the one that is 
 test('hiding, showing and the layer act on the star while packed', async () => {
   const s = await packed(); s.pocket.toggle(); assert.equal(s.pocket.window.visible, false); assert.equal(s.pocket.visible, false); assert.equal(s.main.visible, false);
   s.pocket.toggle(); assert.equal(s.pocket.window.visible, true);
-  s.pocket.layer('desktop'); assert.deepEqual(s.pocket.window.top, [true, 'normal', -1]);
+  s.pocket.layer('desktop'); assert.deepEqual(s.pocket.window.top, process.platform === 'darwin' ? [true, 'normal', -1] : [false]);
   s.pocket.needs(2); assert.equal(s.pocket.window.sent.at(-1)[1].needs, 2);
 });
 

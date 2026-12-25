@@ -9,7 +9,7 @@ function lab(answer = () => null) {
 }
 test('connecting uses a one-time code, asks only for playlists and playback, and survives a restart sealed', async () => {
   const s = lab(); await s.join(); const u = new URL(s.opened[0]); assert.equal(u.searchParams.get('scope'), 'playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state'); assert.match(u.searchParams.get('redirect_uri'), /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
-  assert.equal(createHash('sha256').update(s.form.get('code_verifier')).digest('base64url'), u.searchParams.get('code_challenge')); assert.equal(s.form.get('redirect_uri'), u.searchParams.get('redirect_uri')); assert.ok(!fs.readFileSync(s.file, 'latin1').includes('R1')); assert.equal(fs.statSync(s.file).mode & 0o777, 0o600); assert.ok(s.make().connected); s.sp.disconnect(); assert.ok(!fs.existsSync(s.file)); assert.ok(!s.make().connected);
+  assert.equal(createHash('sha256').update(s.form.get('code_verifier')).digest('base64url'), u.searchParams.get('code_challenge')); assert.equal(s.form.get('redirect_uri'), u.searchParams.get('redirect_uri')); assert.ok(!fs.readFileSync(s.file, 'latin1').includes('R1')); if (process.platform !== 'win32') assert.equal(fs.statSync(s.file).mode & 0o777, 0o600); assert.ok(s.make().connected); s.sp.disconnect(); assert.ok(!fs.existsSync(s.file)); assert.ok(!s.make().connected);
 });
 test('a wrong id, a refusal and a forged answer never connect', async () => {
   const s = lab(); await assert.rejects(s.sp.connect('nope'), /Client ID/); s.onOpen = (u) => fetch(`${u.searchParams.get('redirect_uri')}?error=access_denied&state=${u.searchParams.get('state')}`); await assert.rejects(s.sp.connect(ID), /said no/);

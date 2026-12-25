@@ -22,7 +22,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Set up a desktop (Linux)
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq xvfb openbox picom xdotool imagemagick
@@ -31,7 +31,7 @@ jobs:
           sudo chown root:root "$box"
           sudo chmod 4755 "$box"
       - name: Open the real app (Linux)
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           Xvfb :99 -screen 0 1600x1000x24 +extension Composite & sleep 2
           export DISPLAY=:99
@@ -39,9 +39,10 @@ jobs:
           picom --backend xrender & sleep 1
           npm run smoke -- --enable-unsafe-swiftshader
       - name: Open the real app (Mac and Windows)
-        if: runner.os != 'Linux'
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
         run: npm run smoke -- --enable-unsafe-swiftshader
       - run: npm run package
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
